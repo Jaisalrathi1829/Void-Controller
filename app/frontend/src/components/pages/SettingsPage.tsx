@@ -1,13 +1,12 @@
-import { Monitor, Moon, Sun } from "lucide-react";
 import {
   Panel,
   SectionLabel,
   Toggle,
 } from "../primitives";
 import { VoiceFeedbackPanel } from "./VoiceFeedbackPanel";
-import { useApp, type ThemePref } from "../../store";
+import { WolfMark } from "../Sidebar";
+import { useApp } from "../../store";
 import { hostPlatform, type SettingKey } from "@/services/ipc";
-import { cn } from "../ui/utils";
 
 function SettingRow({
   title,
@@ -22,7 +21,7 @@ function SettingRow({
   children: React.ReactNode;
 }) {
   return (
-    <div className="flex items-center justify-between gap-4 border-b border-border py-3.5 last:border-0">
+    <div className="-mx-2 flex items-center justify-between gap-4 rounded-lg border-b border-border px-2 py-3.5 transition-colors duration-200 last:border-0 hover:bg-accent/40">
       <div className={unavailable ? "opacity-60" : undefined}>
         <div className="text-sm">{title}</div>
         {desc && <div className="text-xs text-muted-foreground">{desc}</div>}
@@ -35,14 +34,8 @@ function SettingRow({
   );
 }
 
-const themes: { value: ThemePref; label: string; icon: React.ElementType }[] = [
-  { value: "system", label: "System", icon: Monitor },
-  { value: "light", label: "Light", icon: Sun },
-  { value: "dark", label: "Dark", icon: Moon },
-];
-
 export function SettingsPage() {
-  const { settings, toggleSetting, theme, setTheme, deviceName } = useApp();
+  const { settings, toggleSetting } = useApp();
   // Starting with the system and starting minimized are desktop notions; on
   // a phone they are left out rather than listed as unavailable. "Minimize
   // to tray" is the same switch there, under the name of what it does.
@@ -64,7 +57,7 @@ export function SettingsPage() {
   );
 
   return (
-    <div className="mx-auto max-w-2xl space-y-5">
+    <div className="stagger mx-auto max-w-2xl space-y-5">
       <Panel className="p-6">
         <SectionLabel>General</SectionLabel>
         <div className="mt-2">
@@ -107,41 +100,6 @@ export function SettingsPage() {
       </Panel>
 
       <Panel className="p-6">
-        <SectionLabel>Appearance</SectionLabel>
-        <div className="mt-3 grid grid-cols-3 gap-2">
-          {themes.map((t) => {
-            const Icon = t.icon;
-            const active = theme === t.value;
-            return (
-              <button
-                key={t.value}
-                onClick={() => setTheme(t.value)}
-                className={cn(
-                  "flex flex-col items-center gap-2 rounded-lg border p-4 text-sm outline-none transition-all focus-visible:ring-2 focus-visible:ring-ring",
-                  active ? "border-primary bg-accent text-accent-foreground" : "border-border text-muted-foreground hover:bg-accent",
-                )}
-              >
-                <Icon className="size-5" />
-                {t.label}
-              </button>
-            );
-          })}
-        </div>
-      </Panel>
-
-      <Panel className="p-6">
-        <SectionLabel>Device</SectionLabel>
-        <div className="mt-2">
-          <SettingRow title="Preferred Device" desc="Reconnect to this device automatically">
-            <span className="text-sm text-muted-foreground" data-testid="preferred-device">
-              {settings.preferredDeviceName ?? deviceName}
-            </span>
-          </SettingRow>
-          {row("autoReconnect", "Auto reconnect", "Reconnect automatically when in range")}
-        </div>
-      </Panel>
-
-      <Panel className="p-6">
         <SectionLabel>Notifications</SectionLabel>
         <div className="mt-2">
           {row("notifyConnected", "Device connected")}
@@ -152,6 +110,18 @@ export function SettingsPage() {
 
       <VoiceFeedbackPanel />
 
+      <Panel className="p-6" data-testid="about">
+        <SectionLabel>About</SectionLabel>
+        <div className="mt-4 flex items-center gap-4">
+          <WolfMark className="size-12" />
+          <div className="leading-tight">
+            <div className="text-lg font-semibold tracking-[0.28em]">VOID</div>
+            <div className="mt-1 text-sm text-muted-foreground">
+              Version <span className="font-medium tabular-nums text-foreground">{__APP_VERSION__}</span>
+            </div>
+          </div>
+        </div>
+      </Panel>
     </div>
   );
 }

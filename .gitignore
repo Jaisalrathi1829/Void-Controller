@@ -64,3 +64,8 @@ desktop.ini
 # Test output
 coverage/
 .vitest/
+
+# Android signing keys and their passwords: never in the repository.
+*.jks
+*.keystore
+key.properties

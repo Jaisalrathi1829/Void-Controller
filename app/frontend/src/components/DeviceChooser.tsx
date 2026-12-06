@@ -3,13 +3,11 @@ import {
   ArrowLeft,
   Bluetooth,
   ChevronRight,
-  FlaskConical,
   Loader2,
   RefreshCw,
   ShieldQuestion,
   X,
 } from "lucide-react";
-import { motion } from "motion/react";
 import { toast } from "sonner";
 import { DeviceMark, DeviceVisual } from "./DeviceVisual";
 import { Button } from "./primitives";
@@ -17,7 +15,8 @@ import { cn } from "./ui/utils";
 import { useApp } from "../store";
 import * as ipc from "@/services/ipc";
 import { supportNote, type DeviceCategory, type PairedBose } from "@/types/device";
-import wolfLogo from "@/assets/wolf-logo.png";
+import { Backdrop } from "./Backdrop";
+import { AppVersion, WolfMark } from "./Sidebar";
 
 /** How long the device that was found is shown before it opens. */
 export const FOUND_PAUSE_MS = 900;
@@ -96,25 +95,8 @@ function sort(devices: PairedBose[], kind: DeviceCategory): Found {
 function Screen({ step, children }: { step: string; children: React.ReactNode }) {
   return (
     <div className="relative h-dvh w-full overflow-hidden bg-background text-foreground">
-      <div aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden">
-      <div
-        aria-hidden
-        className="ambient-glow ambient-glow-a pointer-events-none absolute -left-72 -top-72 size-[44rem] rounded-full"
-        style={{
-          background:
-            "radial-gradient(circle, color-mix(in oklch, var(--primary) 13%, transparent) 0%, color-mix(in oklch, var(--primary) 6%, transparent) 35%, transparent 68%)",
-        }}
-      />
-      <div
-        aria-hidden
-        className="ambient-glow ambient-glow-b pointer-events-none absolute -bottom-72 -right-40 size-[48rem] rounded-full"
-        style={{
-          background:
-            "radial-gradient(circle, color-mix(in oklch, var(--chart-4) 11%, transparent) 0%, color-mix(in oklch, var(--chart-4) 5%, transparent) 35%, transparent 68%)",
-        }}
-      />
-      </div>
-      <div key={step} className="absolute inset-0 overflow-auto">
+      <Backdrop />
+      <div key={step} className="page-enter absolute inset-0 overflow-auto">
         <div className="relative mx-auto flex min-h-full w-full max-w-xl flex-col px-4 py-8 md:py-12">
           {children}
         </div>
@@ -126,10 +108,11 @@ function Screen({ step, children }: { step: string; children: React.ReactNode })
 function Brand() {
   return (
     <div className="flex items-center gap-3">
-      <div className="flex size-11 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-white ring-1 ring-border shadow-[var(--shadow-md)]">
-        <img src={wolfLogo} alt="" className="size-full object-cover" />
+      <WolfMark className="size-11" />
+      <div className="flex items-baseline gap-2">
+        <span className="text-lg font-semibold tracking-[0.28em]">VOID</span>
+        <AppVersion />
       </div>
-      <div className="text-lg font-semibold tracking-[0.2em]">VOID</div>
     </div>
   );
 }
@@ -151,13 +134,13 @@ function DeviceRow({
         onClick={() => onChoose(device)}
         disabled={disabled}
         className={cn(
-          "flex w-full items-center gap-3.5 rounded-xl border border-border bg-card px-4 py-3 text-left outline-none transition-colors",
-          "hover:border-primary/40 hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50",
+          "tile group flex w-full items-center gap-3.5 rounded-xl border border-border bg-card px-4 py-3 text-left outline-none",
+          "hover:border-primary/30 hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50",
         )}
       >
         <span
           aria-hidden
-          className="flex size-12 shrink-0 items-center justify-center rounded-xl bg-surface-2 p-1.5"
+          className="flex size-12 shrink-0 items-center justify-center rounded-xl bg-surface-2 p-1.5 ring-1 ring-border transition-transform duration-300 ease-[var(--ease-spring)] group-hover:scale-110 group-hover:-rotate-3"
         >
           <DeviceMark kind={kind} active={device.connected} />
         </span>
@@ -176,7 +159,7 @@ function DeviceRow({
               .join(" · ")}
           </span>
         </span>
-        <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
+        <ChevronRight className="chev size-4 shrink-0 text-muted-foreground" />
       </button>
     </li>
   );
@@ -192,7 +175,7 @@ function DeviceRow({
  * is asked anything — its name, its modes, what it has.
  */
 export function DeviceChooser() {
-  const { choosing, chooseDevice, closeChooser, setSimulated, nativeAvailable, busy } = useApp();
+  const { choosing, chooseDevice, closeChooser, nativeAvailable, busy } = useApp();
   const [kind, setKind] = useState<DeviceCategory | null>(null);
   const [found, setFound] = useState<Found | null>(null);
   const [failed, setFailed] = useState<ipc.IpcError | null>(null);
@@ -293,11 +276,6 @@ export function DeviceChooser() {
     return () => window.removeEventListener("keydown", onKey);
   });
 
-  const trySimulated = async () => {
-    await setSimulated(true);
-    closeChooser();
-  };
-
   /* ---- headphones or earbuds ---- */
   if (!kind) {
     return (
@@ -308,9 +286,9 @@ export function DeviceChooser() {
             <button
               onClick={closeChooser}
               aria-label="Keep the current device"
-              className="rounded-md p-2 text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+              className="press group rounded-md p-2 text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
             >
-              <X className="size-5" />
+              <X className="size-5 transition-transform duration-300 ease-[var(--ease-spring)] group-hover:rotate-90" />
             </button>
           )}
         </div>
@@ -320,28 +298,35 @@ export function DeviceChooser() {
             Void looks for the one that is connected, works out which model it is, and shows what
             that model can do.
           </p>
-          <div className="mt-8 grid grid-cols-1 gap-3 sm:grid-cols-2">
-            {KINDS.map((k, i) => (
-              <motion.button
+          <div className="stagger mt-8 grid grid-cols-1 gap-3 sm:grid-cols-2">
+            {KINDS.map((k) => (
+              <button
                 key={k.kind}
                 onClick={() => pick(k.kind)}
-                initial={{ opacity: 0, y: 12 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ delay: 0.05 + i * 0.07 }}
-                whileHover={{ y: -4 }}
-                whileTap={{ scale: 0.98 }}
                 className={cn(
-                  "flex flex-col items-center rounded-2xl border bg-card px-5 pb-5 pt-4 text-center outline-none transition-colors",
-                  "hover:border-primary/50 focus-visible:ring-2 focus-visible:ring-ring",
-                  preferred === k.kind ? "border-primary/40" : "border-border",
+                  "tile panel-enter group relative flex flex-col items-center overflow-hidden rounded-2xl border bg-card px-5 pb-5 pt-4 text-center outline-none",
+                  "hover:border-primary/40 focus-visible:ring-2 focus-visible:ring-ring",
+                  preferred === k.kind ? "border-primary/35" : "border-border",
                 )}
               >
-                <span aria-hidden className="flex size-32 items-center justify-center">
+                <span
+                  aria-hidden
+                  className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_50%_30%,color-mix(in_oklch,var(--chart-4)_16%,transparent),transparent_65%)] opacity-0 transition-opacity duration-300 group-hover:opacity-100"
+                />
+                <span
+                  aria-hidden
+                  className="relative flex size-32 items-center justify-center transition-transform duration-500 ease-[var(--ease-spring)] group-hover:-translate-y-1 group-hover:scale-105"
+                >
                   <DeviceMark kind={k.kind} />
                 </span>
-                <span className="mt-1 text-lg font-semibold">{k.label}</span>
-                <span className="mt-1 text-xs text-muted-foreground">{k.examples}</span>
-              </motion.button>
+                <span className="relative mt-1 text-lg font-semibold">{k.label}</span>
+                <span className="relative mt-1 text-xs text-muted-foreground">{k.examples}</span>
+                {preferred === k.kind && (
+                  <span className="pop-in absolute right-3 top-3 rounded-full bg-accent px-2 py-0.5 text-[10px] font-medium uppercase tracking-wider text-muted-foreground ring-1 ring-border">
+                    Last used
+                  </span>
+                )}
+              </button>
             ))}
           </div>
         </div>
@@ -353,9 +338,9 @@ export function DeviceChooser() {
     <div className="flex items-center justify-between">
       <button
         onClick={back}
-        className="inline-flex items-center gap-1.5 rounded-md px-2 py-1.5 text-sm text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+        className="press group inline-flex items-center gap-1.5 rounded-md px-2 py-1.5 text-sm text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
       >
-        <ArrowLeft className="size-4" /> Back
+        <ArrowLeft className="size-4 transition-transform duration-300 ease-[var(--ease-spring)] group-hover:-translate-x-0.5" /> Back
       </button>
       <Brand />
     </div>
@@ -377,7 +362,7 @@ export function DeviceChooser() {
               {supportNote(opening.model.support)}
             </p>
           )}
-          <p className="mt-5 inline-flex items-center gap-2 text-sm text-muted-foreground">
+          <p className="fade-up mt-5 inline-flex items-center gap-2 text-sm text-muted-foreground">
             <Loader2 className="size-4 animate-spin text-primary" /> Opening…
           </p>
         </div>
@@ -444,7 +429,7 @@ export function DeviceChooser() {
                 ? "More than one is connected. Choose the one to control."
                 : "Choose the one to control."}
             </p>
-            <ul className="mt-5 space-y-2" aria-label={`Connected ${noun(kind)}`}>
+            <ul className="stagger mt-5 space-y-2" aria-label={`Connected ${noun(kind)}`}>
               {found.connected.map((d) => (
                 <DeviceRow key={d.id} device={d} onChoose={choose} disabled={choosingDisabled} />
               ))}
@@ -505,7 +490,7 @@ export function DeviceChooser() {
         )}
 
         <div className="mt-8 flex flex-wrap gap-2">
-          <Button icon={<RefreshCw className="size-4" />} onClick={() => void look(kind)}>
+          <Button icon={<RefreshCw className="size-4" />} iconAnim="spin" onClick={() => void look(kind)}>
             Search again
           </Button>
           {nativeAvailable && (
@@ -515,15 +500,6 @@ export function DeviceChooser() {
               onClick={() => void openBluetoothSettings()}
             >
               Bluetooth settings
-            </Button>
-          )}
-          {nativeAvailable && found && found.connected.length === 0 && (
-            <Button
-              variant="ghost"
-              icon={<FlaskConical className="size-4" />}
-              onClick={() => void trySimulated()}
-            >
-              Try a simulated device
             </Button>
           )}
         </div>

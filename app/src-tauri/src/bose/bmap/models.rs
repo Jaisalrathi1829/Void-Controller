@@ -104,7 +104,9 @@ pub fn all_models() -> Vec<Model> {
 /// name for the product (two products share one description). A recognized
 /// one gets [`generic_config`]. A model needs a way to read its noise
 /// cancellation: a current-mode function, or — the QuietComfort 35
-/// generation — a noise-cancellation level (see [`uses_levels`]).
+/// generation — a noise-cancellation level (see [`uses_levels`]) — or, the
+/// Noise Cancelling Headphones 700, a level at `[1.5]` that Void reads the
+/// rest of the model around but does not set yet (see [`noise_unset`]).
 pub fn config_for(product_id: u16) -> Option<DeviceConfig> {
     if is_speaker(product_id) {
         return None;
@@ -125,10 +127,25 @@ pub fn config_for(product_id: u16) -> Option<DeviceConfig> {
     // A model given another's description keeps its own codename, so that
     // what was checked on that other model is not taken as checked on it.
     config.info.codename = entry.codename;
-    if config.current_mode.is_none() && config.anr.is_none() {
+    if config.current_mode.is_none() && config.anr.is_none() && config.cnc.is_none() {
         return None;
     }
     Some(config)
+}
+
+/// Whether the model's noise cancellation is neither modes nor the QC35
+/// levels but a level at `[1.5]` (the Noise Cancelling Headphones 700, from
+/// upstream's 0.6.0). Void drives the rest of such a model and leaves its
+/// noise cancellation alone: nothing about setting it has been checked here.
+pub fn noise_unset(config: &DeviceConfig) -> bool {
+    config.current_mode.is_none() && config.anr.is_none() && config.cnc.is_some()
+}
+
+/// Whether the model's description lets Void write `addr`. Upstream marks
+/// some of a model's functions as read but never written, until a write to
+/// them has been checked on the hardware; Void does not write them either.
+pub fn writable(config: &DeviceConfig, addr: Addr) -> bool {
+    !config.read_only.contains(&addr)
 }
 
 /// Whether the model's noise cancellation is a level — High, Low, Off —
@@ -173,6 +190,8 @@ pub fn generic_config(name: &'static str, codename: &'static str) -> DeviceConfi
         },
         rfcomm_channel: 8,
         init_packet: None,
+        notifications: None,
+        status_supported_only: false,
         battery: Some(Addr(2, 2)),
         battery_components: &[],
         battery_aggregate_id: None,
@@ -203,6 +222,7 @@ pub fn generic_config(name: &'static str, codename: &'static str) -> DeviceConfi
         build_mode_config: None,
         supports_anc_toggle: false,
         cnc_direct_setget: false,
+        read_only: &[],
     }
 }
 
@@ -385,5 +405,32 @@ mod tests {
                 m.name, m.product_id
             );
         }
+    }
+
+    #[test]
+    fn the_noise_cancelling_700_is_driven_around_its_noise_level() {
+        let config = config_for(0x4024).expect("the 700 has a description now");
+        assert!(noise_unset(&config));
+        assert!(!uses_levels(&config));
+        assert!(config.notifications.is_some(), "it answers only with notifications on");
+        for addr in [Addr(1, 2), Addr(1, 7), Addr(1, 10)] {
+            assert!(!writable(&config, addr), "[{}.{}] is not written", addr.0, addr.1);
+        }
+        // A model with no such list is written as before.
+        assert!(writable(&config_for(0x4075).unwrap(), Addr(1, 7)));
+    }
+
+    #[test]
+    fn a_qc_ultra_2nd_gen_reads_wind_block_from_byte_46() {
+        // Upstream 0.6.0: byte 45 is set on every editable slot; wind block
+        // is byte 46.
+        let mut payload = vec![0u8; 48];
+        payload[0] = 4;
+        payload[3] = 1;
+        payload[6..10].copy_from_slice(b"None");
+        payload[45] = 1;
+        assert!(!parse_mode_config_any(&payload).unwrap().wind_block);
+        payload[46] = 1;
+        assert!(parse_mode_config_any(&payload).unwrap().wind_block);
     }
 }

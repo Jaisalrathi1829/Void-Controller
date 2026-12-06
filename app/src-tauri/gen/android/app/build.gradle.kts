@@ -13,6 +13,19 @@ val tauriProperties = Properties().apply {
     }
 }
 
+// Void's own release key, made once by tools/create-release-key.ps1. It and
+// its password live outside the project, in ~/.void-signing, so they cannot
+// be committed. Without them a release build is signed with the debug key,
+// as before, and says so.
+val releaseKeyDir = File(System.getProperty("user.home"), ".void-signing")
+val releaseKey = Properties().apply {
+    val propFile = File(releaseKeyDir, "key.properties")
+    if (propFile.exists()) {
+        propFile.inputStream().use { load(it) }
+    }
+}
+val hasReleaseKey = releaseKey.getProperty("storeFile") != null
+
 android {
     compileSdk = 36
     namespace = "local.bosecontrolcenter.app"
@@ -25,6 +38,16 @@ android {
         targetSdk = 36
         versionCode = tauriProperties.getProperty("tauri.android.versionCode", "1").toInt()
         versionName = tauriProperties.getProperty("tauri.android.versionName", "1.0")
+    }
+    signingConfigs {
+        if (hasReleaseKey) {
+            create("release") {
+                storeFile = File(releaseKeyDir, releaseKey.getProperty("storeFile"))
+                storePassword = releaseKey.getProperty("storePassword")
+                keyAlias = releaseKey.getProperty("keyAlias")
+                keyPassword = releaseKey.getProperty("keyPassword")
+            }
+        }
     }
     buildTypes {
         getByName("debug") {
@@ -39,10 +62,14 @@ android {
             }
         }
         getByName("release") {
-            // Signed with the debug key so that a release build can be
-            // installed straight onto a phone. An application meant for
-            // distribution needs a key of its own.
-            signingConfig = signingConfigs.getByName("debug")
+            // Signed with Void's own release key where it has been made; with
+            // the debug key otherwise, so a build still installs.
+            signingConfig = if (hasReleaseKey) {
+                signingConfigs.getByName("release")
+            } else {
+                logger.warn("Void: no release key in ${releaseKeyDir}; signing with the debug key.")
+                signingConfigs.getByName("debug")
+            }
             isMinifyEnabled = true
             proguardFiles(
                 *fileTree(".") { include("**/*.pro") }

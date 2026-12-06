@@ -211,6 +211,28 @@ impl Timing {
     }
 }
 
+/// Lowers the calling thread's priority, so that loading the model and making
+/// speech give way to the window: they are what made the interface stutter
+/// for the first few seconds of an announcement. On Android the speech
+/// runtime's own threads, started from this one, inherit it.
+fn in_background() {
+    #[cfg(windows)]
+    // SAFETY: changes the priority of the calling thread only, through its
+    // own pseudo-handle.
+    unsafe {
+        use windows::Win32::System::Threading::{
+            GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_BELOW_NORMAL,
+        };
+        let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+    }
+    #[cfg(target_os = "android")]
+    // SAFETY: a plain system call on this thread's own id. 10 is Android's
+    // background priority (`Process.THREAD_PRIORITY_BACKGROUND`).
+    unsafe {
+        let _ = libc::setpriority(libc::PRIO_PROCESS, libc::gettid() as libc::id_t, 10);
+    }
+}
+
 /// How long the model stays in memory after it was last needed.
 ///
 /// On a phone the model is most of what the application weighs — about a
@@ -360,7 +382,10 @@ impl VoiceFeedback {
         let worker = Arc::clone(&inner);
         std::thread::Builder::new()
             .name("voice-feedback".into())
-            .spawn(move || run(worker, backend))
+            .spawn(move || {
+                in_background();
+                run(worker, backend)
+            })
             .expect("the voice thread can be started");
 
         Self { inner }

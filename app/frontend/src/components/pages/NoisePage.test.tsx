@@ -18,6 +18,8 @@ const ipcMock = vi.hoisted(() => ({
   setNoiseCancellationLevel: vi.fn(),
   executeCommand: vi.fn(),
   selectNoiseMode: vi.fn(),
+  setWindBlock: vi.fn(),
+  createCustomMode: vi.fn(),
 }));
 vi.mock('@/services/ipc', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/services/ipc')>()),
@@ -136,7 +138,8 @@ describe('noise control on real headphones', () => {
 
     expect(tab('Aware')).toHaveAttribute('aria-selected', 'true');
     expect(tab('Quiet')).toHaveAttribute('aria-selected', 'false');
-    expect(screen.getByTestId('noise-read-at')).toHaveTextContent('Reported by the headphones at');
+    // No time stamp under it: that was for testing, not for the user.
+    expect(screen.queryByText(/Reported by the headphones/)).not.toBeInTheDocument();
   });
 
   it('selects nothing when the headphones have not reported a mode', async () => {
@@ -153,7 +156,8 @@ describe('noise control on real headphones', () => {
     await renderPage();
 
     expect(tab('Aware')).toBeEnabled();
-    expect(screen.getAllByText('Ready').length).toBeGreaterThan(0);
+    // No status badge: what is offered works, and that is all that is shown.
+    expect(screen.queryByText('Ready')).not.toBeInTheDocument();
     // The reasoning behind the status is for Diagnostics, not for this page.
     expect(screen.queryByText(/evidence for ready/)).not.toBeInTheDocument();
   });
@@ -415,11 +419,88 @@ describe('the custom mode', () => {
     expect(slider().value).toBe('4');
   });
 
-  it('does not offer wind block on real headphones', async () => {
+  it('does not offer wind block where the headphones do not report it', async () => {
     ipcMock.getSnapshot.mockResolvedValue(inFocus(4));
     await renderPage();
 
     expect(screen.queryByText('Wind Block')).not.toBeInTheDocument();
+  });
+
+  it('offers the custom mode\'s wind block as the headphones report it, and sends the change', async () => {
+    const withWind = (on: boolean): DeviceSnapshot => ({
+      ...inFocus(4),
+      noiseModes: [
+        { index: 0, name: 'Quiet', preset: true, adjustable: false, active: false },
+        { index: 2, name: 'Focus', preset: false, adjustable: true, active: true, windBlock: on },
+      ],
+    });
+    ipcMock.getSnapshot.mockResolvedValue(withWind(false));
+    ipcMock.setWindBlock.mockResolvedValue(applied);
+    await renderPage();
+
+    const wind = screen.getByRole('switch', { name: 'Wind Block' });
+    expect(wind).toHaveAttribute('aria-checked', 'false');
+    ipcMock.getSnapshot.mockResolvedValue(withWind(true));
+    await userEvent.click(wind);
+
+    await waitFor(() => expect(ipcMock.setWindBlock).toHaveBeenCalledWith(true));
+    await waitFor(() =>
+      expect(screen.getByRole('switch', { name: 'Wind Block' })).toHaveAttribute('aria-checked', 'true'),
+    );
+  });
+
+  it('holds the level while wind block is on, and gives it back when it is off', async () => {
+    const withWind = (on: boolean): DeviceSnapshot => ({
+      ...inFocus(4),
+      noiseModes: [
+        { index: 0, name: 'Quiet', preset: true, adjustable: false, active: false },
+        { index: 2, name: 'Focus', preset: false, adjustable: true, active: true, windBlock: on },
+      ],
+    });
+    ipcMock.getSnapshot.mockResolvedValue(withWind(true));
+    ipcMock.executeCommand.mockResolvedValue(applied);
+    await renderPage();
+
+    expect(screen.getByTestId('wind-holds-level')).toBeInTheDocument();
+    expect(screen.queryByRole('slider')).not.toBeInTheDocument();
+
+    ipcMock.getSnapshot.mockResolvedValue(withWind(false));
+    await userEvent.click(screen.getByRole('switch', { name: 'Wind Block' }));
+    await waitFor(() => expect(screen.getByRole('slider')).toBeInTheDocument());
+    expect(screen.queryByTestId('wind-holds-level')).not.toBeInTheDocument();
+  });
+
+  it('sets up a new custom mode where the headphones have a free slot', async () => {
+    ipcMock.getSnapshot.mockResolvedValue({
+      ...snapshot({ mode: 'quiet' }),
+      noiseModes: [
+        { index: 0, name: 'Quiet', preset: true, adjustable: false, active: true },
+        { index: 2, name: 'Focus', preset: false, adjustable: true, active: false, windBlock: false },
+      ],
+      canAddMode: true,
+    });
+    ipcMock.createCustomMode.mockResolvedValue(applied);
+    await renderPage();
+
+    await userEvent.click(screen.getByRole('button', { name: 'New custom mode' }));
+    const create = screen.getByRole('button', { name: 'Create mode' });
+    expect(create).toBeDisabled();
+    await userEvent.type(screen.getByLabelText('Name'), 'focus');
+    expect(create).toBeDisabled(); // taken
+    await userEvent.clear(screen.getByLabelText('Name'));
+    await userEvent.type(screen.getByLabelText('Name'), 'Commute');
+    await userEvent.click(screen.getByRole('switch', { name: 'Wind Block for the new mode' }));
+    await userEvent.click(create);
+
+    await waitFor(() => expect(ipcMock.createCustomMode).toHaveBeenCalledWith('Commute', 10, true));
+    // Created, the dialog closes.
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  });
+
+  it('offers no new mode when the headphones have no free slot', async () => {
+    ipcMock.getSnapshot.mockResolvedValue({ ...snapshot({ mode: 'quiet' }), canAddMode: false });
+    await renderPage();
+    expect(screen.queryByRole('button', { name: 'New custom mode' })).not.toBeInTheDocument();
   });
 });
 

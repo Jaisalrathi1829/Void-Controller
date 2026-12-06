@@ -320,18 +320,19 @@ dependencies = [
 
 [[package]]
 name = "bose-bmap"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "libc",
 ]
 
 [[package]]
 name = "bose-qc-control-center"
-version = "0.1.0"
+version = "0.1.2"
 dependencies = [
  "anyhow",
  "async-trait",
  "bose-bmap",
+ "libc",
  "parking_lot",
  "rusqlite",
  "serde",
@@ -351,8 +352,10 @@ dependencies = [
  "tracing",
  "tracing-appender",
  "tracing-subscriber",
+ "webview2-com",
  "windows 0.58.0",
  "windows-core 0.58.0",
+ "windows-core 0.61.2",
 ]
 
 [[package]]

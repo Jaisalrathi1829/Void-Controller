@@ -1,5 +1,4 @@
-import { motion } from "motion/react";
-import { Volume2, Waves, Wind } from "lucide-react";
+import { ChevronRight, Volume2, Waves, Wind } from "lucide-react";
 import { DeviceVisual } from "../DeviceVisual";
 import { NoiseModePicker } from "../NoiseModes";
 import { NowPlayingCard, PlayingElsewhereCard } from "../nowplaying/NowPlayingCard";
@@ -8,7 +7,6 @@ import {
   BatteryIndicator,
   BatteryParts,
   Button,
-  CapabilityBadge,
   ConnectionBadge,
   Panel,
   Range,
@@ -50,13 +48,13 @@ export function DashboardPage({ onNavigate }: { onNavigate: (p: any) => void }) 
   const profilesShown = shownPages(capabilities).has("profiles");
 
   return (
-    <div className="grid grid-cols-1 gap-5 xl:grid-cols-3">
+    <div className="stagger grid grid-cols-1 gap-5 xl:grid-cols-3">
       {/* Hero device panel */}
       <Panel className="relative overflow-hidden xl:col-span-2">
-        <div className="pointer-events-none absolute inset-0 bg-gradient-to-br from-primary/[0.06] to-transparent" />
+        <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_top,color-mix(in_oklch,var(--chart-4)_14%,transparent),transparent_60%)]" />
         <div className="relative flex flex-col items-center gap-2 px-8 pb-4 pt-8">
-          <div className="flex items-center gap-3">
-            <h2>{deviceName}</h2>
+          <div className="fade-up flex flex-wrap items-center justify-center gap-3">
+            <h2 className="text-xl">{deviceName}</h2>
             <ConnectionBadge state={connection} />
           </div>
           {model && (
@@ -73,7 +71,7 @@ export function DashboardPage({ onNavigate }: { onNavigate: (p: any) => void }) 
           <BatteryParts parts={batteryParts} />
           <div className="dv-enter">
             <DeviceVisual
-              size={320}
+              size={onPhone ? 260 : 320}
               kind={kind}
               active={connection === "connected" || connection === "simulated"}
             />
@@ -88,10 +86,9 @@ export function DashboardPage({ onNavigate }: { onNavigate: (p: any) => void }) 
             <div className="bg-card p-6">
               <div className="mb-3 flex items-center justify-between">
                 <div className="flex items-center gap-2">
-                  <Waves className="size-4 text-muted-foreground" />
+                  <Waves className="size-4 text-muted-foreground" aria-hidden />
                   <SectionLabel>Noise Control</SectionLabel>
                 </div>
-                <CapabilityBadge cap={capabilities.noiseControl} />
               </div>
               <NoiseModePicker customHint="Custom modes cannot be set from here yet." />
               {noiseDisabled && (
@@ -131,7 +128,7 @@ export function DashboardPage({ onNavigate }: { onNavigate: (p: any) => void }) 
       </Panel>
 
       {/* Right column */}
-      <div className="flex flex-col gap-5">
+      <div className="stagger flex flex-col gap-5">
         {shown?.kind === "elsewhere" ? (
           <PlayingElsewhereCard hp={shown.hp} busy={passing} onControl={(c) => void controlElsewhere(c)} />
         ) : shown?.kind === "local" ? (
@@ -143,7 +140,6 @@ export function DashboardPage({ onNavigate }: { onNavigate: (p: any) => void }) 
         <Panel className="p-6">
           <div className="mb-4 flex items-center justify-between">
             <SectionLabel>Equalizer</SectionLabel>
-            <CapabilityBadge cap={capabilities.eq} />
           </div>
           <div className="space-y-4">
             <Range label="Bass" value={hardwareEq.bass} min={-10} max={10} leftLabel="−10" rightLabel="+10"
@@ -156,8 +152,15 @@ export function DashboardPage({ onNavigate }: { onNavigate: (p: any) => void }) 
               displayValue={hardwareEq.treble > 0 ? `+${hardwareEq.treble}` : `${hardwareEq.treble}`}
               onChange={(v) => setHardwareEq({ ...hardwareEq, treble: v })} />
           </div>
-          <Button variant="ghost" size="sm" className="mt-4 w-full" onClick={() => onNavigate("equalizer")}>
+          <Button
+            variant="ghost"
+            size="sm"
+            className="mt-4 w-full"
+            iconAnim="nudge"
+            onClick={() => onNavigate("equalizer")}
+          >
             Open Equalizer
+            <ChevronRight className="chev size-4" />
           </Button>
         </Panel>
         )}
@@ -166,25 +169,25 @@ export function DashboardPage({ onNavigate }: { onNavigate: (p: any) => void }) 
         <Panel className="p-6">
           <div className="mb-4 flex items-center justify-between">
             <SectionLabel>Quick Profiles</SectionLabel>
-            <button className="text-xs text-primary hover:underline" onClick={() => onNavigate("profiles")}>
-              Manage
+            <button
+              className="group inline-flex items-center gap-0.5 text-xs text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+              onClick={() => onNavigate("profiles")}
+            >
+              Manage <ChevronRight className="chev size-3.5" />
             </button>
           </div>
-          <div className="grid grid-cols-3 gap-2">
-            {profiles.slice(0, 3).map((p, i) => (
-              <motion.button
+          <div className="stagger grid grid-cols-3 gap-2">
+            {profiles.slice(0, 3).map((p) => (
+              <button
                 key={p.id}
                 onClick={() => applyProfile(p)}
-                initial={{ opacity: 0, y: 10 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ delay: 0.1 + i * 0.06 }}
-                whileHover={{ y: -4, scale: 1.04 }}
-                whileTap={{ scale: 0.96 }}
-                className="flex flex-col items-center gap-1.5 rounded-lg border border-border bg-surface-2 px-2 py-3 text-sm outline-none transition-colors hover:border-primary/40 hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
+                className="tile fade-up group flex flex-col items-center gap-1.5 rounded-xl border border-border bg-surface-2 px-2 py-3 text-sm outline-none hover:border-primary/30 hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
               >
-                <Wind className="size-4 text-primary" />
-                {p.name}
-              </motion.button>
+                <span className="flex size-8 items-center justify-center rounded-lg bg-card text-primary ring-1 ring-border transition-transform duration-300 ease-[var(--ease-spring)] group-hover:-rotate-6 group-hover:scale-110">
+                  <Wind className="size-4" />
+                </span>
+                <span className="max-w-full truncate">{p.name}</span>
+              </button>
             ))}
           </div>
         </Panel>

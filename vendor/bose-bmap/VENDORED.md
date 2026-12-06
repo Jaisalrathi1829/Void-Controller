@@ -6,10 +6,10 @@ This directory is a vendored copy of the Rust library from
 | | |
 | --- | --- |
 | Upstream | https://github.com/aaronsb/bosectl (`rust/`) |
-| Commit | `70570b29c1d3c9ba775b08a29eaea72385de27b5` ("Bump version to 0.5.0", 2026-09-28) |
-| Crate | `bose-bmap` 0.5.0, library name `bmap` |
+| Commit | `d712d959030cb283b15459878fdf49427c96b400` (release 0.6.0, 2026-11-17) |
+| Crate | `bose-bmap` 0.6.0, library name `bmap` |
 | Licence | MIT, Copyright (c) 2026 Aaron Bockelie — see [LICENSE](LICENSE) |
-| Vendored | 2026-10-10 |
+| Vendored | 2026-10-10; updated to 0.6.0 on 2026-12-06 |
 
 The MIT licence requires that the copyright notice and permission notice be
 included in all copies or substantial portions of the software. `LICENSE` in
@@ -68,11 +68,12 @@ file (`../../fixtures/...`). It is vendored at the matching relative location,
 `vendor/fixtures/README.md`, so the test sources stay byte-identical. Both are
 unmodified upstream files under the same MIT licence.
 
-With that in place upstream's own suite runs on Windows: 103 tests.
+With that in place upstream's own suite runs on Windows: 107 tests (0.6.0).
 
 ## What was not vendored
 
-- `src/main.rs` (the `bmapctl` CLI) and `build.rs` (which exists only to give
+- `src/main.rs` (the `bmapctl` CLI), `src/bin/bmap-replay.rs` (0.6.0's
+  conformance-harness adapter) and `build.rs` (which exists only to give
   that CLI a git hash).
 - The Python and C++ implementations, the capture JSON files, and the
   capture tooling.

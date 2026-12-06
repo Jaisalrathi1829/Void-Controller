@@ -213,10 +213,39 @@ fn check(dir: &Path, pinned: &[Pinned]) -> Result<(), AssetProblem> {
 /// Confirms the installed files are exactly the pinned release.
 ///
 /// Must pass before the runtime is given the files; see the module docs for
-/// why. It reads the whole model once, which takes a moment, so callers do it
-/// once per run rather than before every sentence.
+/// why. Reading the whole model takes a moment — on a phone, a good part of
+/// the wait before the first announcement — so it is read once per run: a
+/// later load of the same files, unchanged in size and time since they
+/// passed, is not read again. Anything that replaces a file changes its time,
+/// and is read in full.
 pub fn verify(files: &ModelFiles) -> Result<(), AssetProblem> {
-    check(&files.dir, &PINNED_FILES)
+    static PASSED: std::sync::Mutex<Option<(PathBuf, Vec<Stamp>)>> = std::sync::Mutex::new(None);
+
+    let stamps = stamps(&files.dir);
+    if let (Some(now), Ok(passed)) = (&stamps, PASSED.lock()) {
+        if passed.as_ref().is_some_and(|(dir, then)| dir == &files.dir && then == now) {
+            return Ok(());
+        }
+    }
+    check(&files.dir, &PINNED_FILES)?;
+    if let (Some(now), Ok(mut passed)) = (stamps, PASSED.lock()) {
+        *passed = Some((files.dir.clone(), now));
+    }
+    Ok(())
+}
+
+/// A file's size and when it was last written.
+type Stamp = (u64, std::time::SystemTime);
+
+/// The size and time of every pinned file, or `None` if any cannot be read.
+fn stamps(dir: &Path) -> Option<Vec<Stamp>> {
+    PINNED_FILES
+        .iter()
+        .map(|file| {
+            let meta = dir.join(file.path).metadata().ok()?;
+            Some((meta.len(), meta.modified().ok()?))
+        })
+        .collect()
 }
 
 /// Whether the pronunciation data in `espeak_data` is still, byte for byte,

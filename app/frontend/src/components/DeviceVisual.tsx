@@ -1,115 +1,125 @@
-import type { CSSProperties } from "react";
+import { useEffect, useMemo, useRef, type CSSProperties } from "react";
 import { cn } from "./ui/utils";
 
-/**
- * Headphone illustration, drawn locally.
+/*
+ * The device, drawn locally, in the icon's manner: low-poly — navy facets,
+ * each a shade lit from the top left, traced in thin silver lines.
  *
- * The Figma export used an Unsplash photo. That is replaced here because this
- * application makes no network requests by design — the CSP in index.html and
- * tauri.conf.json restricts `img-src` to `'self' data:`, so the remote image
- * was blocked outright and rendered as a broken fallback. Drawing it inline
- * also means the visual works with no network at all, which matters for an
- * offline-first desktop utility.
- *
- * It is a generic over-ear illustration, deliberately not a depiction of any
- * specific manufacturer's product.
+ * Drawn here rather than loaded: this application makes no network requests,
+ * and the CSP allows no remote image. It is a generic over-ear headphone and
+ * a generic pair of earbuds, deliberately not any one manufacturer's product.
  */
-function HeadphoneMark({ active }: { active: boolean }) {
+
+type Pt = [number, number];
+interface Facet {
+  points: Pt[];
+  /** 1 (darkest) to 4 (lightest): which of the `--lp-*` shades. */
+  shade: 1 | 2 | 3 | 4;
+}
+
+const LIGHT = (225 * Math.PI) / 180; // from the top left, in SVG's turning
+
+/** A shade for a facet facing `angle`, by how squarely it faces the light. */
+function shadeFor(angle: number, lift = 0): Facet["shade"] {
+  const lit = (Math.cos(angle - LIGHT) + 1) / 2 + lift; // 0 dark .. 1 lit
+  return lit > 0.78 ? 4 : lit > 0.5 ? 3 : lit > 0.24 ? 2 : 1;
+}
+
+/** An ellipse as a fan of triangles about its centre, each shaded by the way it faces. */
+function fan(cx: number, cy: number, rx: number, ry: number, n: number, lift = 0, turn = 0): Facet[] {
+  const out: Facet[] = [];
+  const vertex = (i: number): Pt => {
+    const a = turn + (i / n) * Math.PI * 2;
+    // A little unevenness, the same every time, so it reads as cut rather
+    // than as a regular polygon.
+    const j = 1 + 0.05 * Math.sin(i * 2.7 + cx);
+    return [cx + Math.cos(a) * rx * j, cy + Math.sin(a) * ry * j];
+  };
+  for (let i = 0; i < n; i++) {
+    const mid = turn + ((i + 0.5) / n) * Math.PI * 2;
+    out.push({ points: [[cx, cy], vertex(i), vertex(i + 1)], shade: shadeFor(mid, lift) });
+  }
+  return out;
+}
+
+/** The headband: an arch of facets, two triangles to each step. */
+function band(cx: number, cy: number, outer: number, inner: number, steps: number): Facet[] {
+  const out: Facet[] = [];
+  const at = (r: number, a: number): Pt => [cx + Math.cos(a) * r, cy + Math.sin(a) * r];
+  for (let i = 0; i < steps; i++) {
+    const a0 = Math.PI + (i / steps) * Math.PI;
+    const a1 = Math.PI + ((i + 1) / steps) * Math.PI;
+    const top = 1 - Math.abs((a0 + a1) / 2 - 1.5 * Math.PI) / (Math.PI / 2); // 1 at the top
+    const o0 = at(outer, a0);
+    const o1 = at(outer, a1);
+    const i0 = at(inner, a0);
+    const i1 = at(inner, a1);
+    out.push({ points: [o0, o1, i0], shade: top > 0.55 ? 4 : top > 0.25 ? 3 : 2 });
+    out.push({ points: [o1, i1, i0], shade: top > 0.55 ? 3 : 2 });
+  }
+  return out;
+}
+
+function headphoneFacets(): Facet[] {
+  const cx = 100;
+  const cy = 102;
+  const facets: Facet[] = [...band(cx, cy, 58, 47, 9)];
+  // The band coming down into each cup.
+  for (const [x0, x1] of [
+    [42, 53],
+    [147, 158],
+  ] as const) {
+    facets.push({ points: [[x0, cy], [x1, cy], [x0, cy + 12]], shade: 2 });
+    facets.push({ points: [[x1, cy], [x1, cy + 12], [x0, cy + 12]], shade: 1 });
+  }
+  // The cups, and the cushion inside each.
+  for (const [x, inward] of [
+    [48, 1],
+    [152, -1],
+  ] as const) {
+    facets.push(...fan(x, 140, 17, 29, 10, 0.05, 0.3));
+    facets.push(...fan(x + inward * 3, 141, 8.5, 19, 7, -0.35, 0.1));
+  }
+  return facets;
+}
+
+function earbudFacets(): Facet[] {
+  const facets: Facet[] = [];
+  // Each bud: a wing at its outer top, its body, the ear tip set into the
+  // body's inner top, and the dark of the speaker in the middle.
+  for (const side of [-1, 1] as const) {
+    const x = 100 + side * 36;
+    facets.push(...fan(x + side * 22, 92, 10, 7, 6, 0.1, 0.6));
+    facets.push(...fan(x, 118, 28, 34, 12, 0.05, 0.2));
+    facets.push(...fan(x - side * 17, 92, 13, 10, 8, 0.15, 0.3));
+    facets.push(...fan(x - side * 3, 124, 12, 15, 7, -0.4, 0.5));
+  }
+  return facets;
+}
+
+function LowPoly({ facets, label, active }: { facets: Facet[]; label: string; active: boolean }) {
   return (
     <svg
       viewBox="0 0 200 200"
-      className={cn("size-full transition-opacity duration-700", !active && "opacity-60")}
+      className={cn("size-full transition-opacity duration-700", !active && "opacity-55")}
       role="img"
-      aria-label="Over-ear headphones"
+      aria-label={label}
     >
-      <defs>
-        <linearGradient id="dv-cup" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor="var(--chart-4)" stopOpacity="0.95" />
-          <stop offset="100%" stopColor="var(--primary)" stopOpacity="0.75" />
-        </linearGradient>
-        <linearGradient id="dv-band" x1="0" y1="0" x2="1" y2="0">
-          <stop offset="0%" stopColor="var(--primary)" stopOpacity="0.5" />
-          <stop offset="50%" stopColor="var(--chart-4)" stopOpacity="0.95" />
-          <stop offset="100%" stopColor="var(--primary)" stopOpacity="0.5" />
-        </linearGradient>
-      </defs>
-
-      {/* headband */}
-      <path
-        d="M46 116 V96a54 54 0 0 1 108 0v20"
-        fill="none"
-        stroke="url(#dv-band)"
-        strokeWidth="13"
-        strokeLinecap="round"
-      />
-      <path
-        d="M46 112 V96a54 54 0 0 1 108 0v16"
-        fill="none"
-        stroke="white"
-        strokeOpacity="0.18"
-        strokeWidth="3"
-        strokeLinecap="round"
-      />
-
-      {/* earcups */}
-      {[36, 136].map((x) => (
-        <g key={x}>
-          <rect x={x} y="104" width="28" height="52" rx="14" fill="url(#dv-cup)" />
-          <rect
-            x={x + 5}
-            y="111"
-            width="18"
-            height="38"
-            rx="9"
-            fill="black"
-            fillOpacity="0.22"
+      <g stroke="var(--lp-edge)" strokeWidth="0.7" strokeLinejoin="round">
+        {facets.map((f, i) => (
+          <polygon
+            key={i}
+            points={f.points.map((p) => `${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(" ")}
+            fill={`var(--lp-${f.shade})`}
           />
-          <rect
-            x={x + 3}
-            y="107"
-            width="22"
-            height="16"
-            rx="8"
-            fill="white"
-            fillOpacity="0.16"
-          />
-        </g>
-      ))}
+        ))}
+      </g>
     </svg>
   );
 }
 
-/** A pair of earbuds, drawn the same way: generic, not any one product. */
-function EarbudsMark({ active }: { active: boolean }) {
-  return (
-    <svg
-      viewBox="0 0 200 200"
-      className={cn("size-full transition-opacity duration-700", !active && "opacity-60")}
-      role="img"
-      aria-label="Earbuds"
-    >
-      <defs>
-        <linearGradient id="dv-bud" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor="var(--chart-4)" stopOpacity="0.95" />
-          <stop offset="100%" stopColor="var(--primary)" stopOpacity="0.75" />
-        </linearGradient>
-      </defs>
-      {[
-        { x: 60, turn: -18, tip: 22 },
-        { x: 140, turn: 18, tip: -22 },
-      ].map(({ x, turn, tip }) => (
-        <g key={x} transform={`rotate(${turn} ${x} 110)`}>
-          {/* ear tip */}
-          <ellipse cx={x + tip} cy="72" rx="17" ry="13" fill="url(#dv-bud)" fillOpacity="0.7" />
-          {/* body */}
-          <ellipse cx={x} cy="112" rx="35" ry="42" fill="url(#dv-bud)" />
-          <ellipse cx={x} cy="121" rx="22" ry="26" fill="black" fillOpacity="0.2" />
-          <ellipse cx={x - 8} cy="92" rx="14" ry="10" fill="white" fillOpacity="0.16" />
-        </g>
-      ))}
-    </svg>
-  );
-}
+const HEADPHONES = headphoneFacets();
+const EARBUDS = earbudFacets();
 
 /** Headphones or earbuds, whichever the device is. */
 export function DeviceMark({
@@ -119,38 +129,76 @@ export function DeviceMark({
   kind?: "headphones" | "earbuds";
   active?: boolean;
 }) {
-  return kind === "earbuds" ? <EarbudsMark active={active} /> : <HeadphoneMark active={active} />;
+  return kind === "earbuds" ? (
+    <LowPoly facets={EARBUDS} label="Earbuds" active={active} />
+  ) : (
+    <LowPoly facets={HEADPHONES} label="Over-ear headphones" active={active} />
+  );
 }
 
-/** The arc of light that travels round the ring: dark, then warm, then white. */
+/** The arc of light that travels round: nothing, then silver, then white. */
 const ARC =
-  "conic-gradient(from 0deg, transparent 0deg, transparent 250deg, rgba(255,138,76,0.55) 320deg, #ffffff 355deg, rgba(180,120,255,0.55) 360deg)";
+  "conic-gradient(from 0deg, transparent 0deg, transparent 250deg, rgba(150,172,210,0.35) 315deg, rgba(222,232,248,0.9) 352deg, #ffffff 358deg, transparent 360deg)";
 
 /** Cuts a conic gradient down to a band at its rim, `width` pixels wide. */
 function rim(width: number, soft = false): CSSProperties {
-  const band = soft
+  const ring = soft
     ? `radial-gradient(farthest-side, transparent calc(100% - ${width}px), rgba(0,0,0,0.55) calc(100% - ${width / 2}px), transparent 100%)`
     : `radial-gradient(farthest-side, transparent calc(100% - ${width + 1}px), #000 calc(100% - ${width}px))`;
-  return { WebkitMask: band, mask: band };
+  return { WebkitMask: ring, mask: ring };
+}
+
+/** A dial of ticks round the picture, every fifth one longer. Drawn once. */
+function Dial({ size }: { size: number }) {
+  const ticks = useMemo(
+    () =>
+      Array.from({ length: 72 }, (_, i) => {
+        const a = (i / 72) * Math.PI * 2;
+        const long = i % 6 === 0;
+        const r0 = long ? 44.2 : 45.4;
+        return {
+          x1: 50 + Math.cos(a) * r0,
+          y1: 50 + Math.sin(a) * r0,
+          x2: 50 + Math.cos(a) * 47,
+          y2: 50 + Math.sin(a) * 47,
+          long,
+        };
+      }),
+    [],
+  );
+  return (
+    <svg
+      className="dv-layer dv-spin-back dv-desktop absolute"
+      width={size}
+      height={size}
+      viewBox="0 0 100 100"
+      aria-hidden
+    >
+      {ticks.map((t, i) => (
+        <line
+          key={i}
+          x1={t.x1}
+          y1={t.y1}
+          x2={t.x2}
+          y2={t.y2}
+          stroke="var(--primary)"
+          strokeOpacity={t.long ? 0.42 : 0.18}
+          strokeWidth={t.long ? 0.5 : 0.35}
+          strokeLinecap="round"
+        />
+      ))}
+    </svg>
+  );
 }
 
 /**
- * DeviceVisual — the headphones, with light moving round them.
+ * DeviceVisual — the device, with light moving round it.
  *
- * Everything that moves here does so by rotating, sliding, scaling or fading
- * a layer that is otherwise left alone: the animations are CSS keyframes on
- * `transform` and `opacity` (see `styles.css`), which the browser runs on its
- * compositor without redrawing anything and without waiting for script.
- *
- * It was not always so. The first version drove each layer from script every
- * frame, animated a `filter`, blended a rotating layer onto the picture with
- * `mix-blend-mode`, and relied on a rounded `overflow: hidden` to trim it.
- * On a phone that meant redrawing filtered, masked layers sixty times a
- * second, stuttering whenever the page was busy with anything else, and the
- * rounded trim giving way for a frame now and then — a square of light
- * flashing where the circle should have cut it off. So: no animated filters,
- * no blending, and nothing that needs trimming, because every layer is
- * already the shape it should be.
+ * Everything that moves does so by turning, sliding, scaling or fading a
+ * layer that is otherwise left alone: CSS keyframes on `transform` and
+ * `opacity` (styles.css), which the compositor runs without redrawing and
+ * without waiting on script. No animated filters, no blending, nothing that
+ * needs trimming: every layer is already the shape it should be.
  */
 export function DeviceVisual({
   size = 320,
@@ -164,130 +212,118 @@ export function DeviceVisual({
   kind?: "headphones" | "earbuds";
   className?: string;
 }) {
-  const ring = size * 0.8; // picture diameter
-  const orbit = ring * 1.12;
+  const ring = size * 0.78; // picture diameter
+  const orbit = ring * 1.14;
+
+  // Scrolled out of sight, its movement stops: nobody is looking, and a
+  // phone would otherwise go on drawing it at full rate.
+  const root = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = root.current;
+    if (!el || typeof IntersectionObserver !== "function") return;
+    const watch = new IntersectionObserver(([entry]) => {
+      if (entry) el.toggleAttribute("data-offscreen", !entry.isIntersecting);
+    });
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, []);
 
   return (
     <div
-      className={cn("relative flex items-center justify-center", className)}
+      ref={root}
+      className={cn("dv relative flex items-center justify-center", className)}
       style={{ width: size, height: size }}
     >
-      {/* ambient breathing glow — a gradient that is already soft, so it
-          needs no blur */}
+      {/* moonlight behind it, breathing — a gradient already soft, so no blur */}
       <div
-        className={cn("dv-layer absolute rounded-full", active ? "dv-breathe" : "opacity-[0.08]")}
+        className={cn("dv-layer absolute rounded-full", active ? "dv-breathe" : "opacity-[0.06]")}
         style={{
-          width: size * 1.1,
-          height: size * 1.1,
+          width: size * 1.08,
+          height: size * 1.08,
           background:
-            "radial-gradient(circle, color-mix(in oklch, var(--primary) 70%, transparent) 0%, color-mix(in oklch, var(--primary) 25%, transparent) 38%, transparent 68%)",
+            "radial-gradient(circle, color-mix(in oklch, var(--chart-4) 55%, transparent) 0%, color-mix(in oklch, var(--chart-4) 18%, transparent) 40%, transparent 68%)",
         }}
       />
 
-      {/* REVOLVING LIGHT RING — a bright arc that sweeps round the circle,
-          with a wider, fainter copy behind it for the glow. One layer turns;
-          the two bands are drawn into it once. */}
+      {/* a dial of ticks, turning slowly the other way */}
+      {active && <Dial size={size * 0.98} />}
+
+      {/* the sweep of light round the rim: one layer turning, its two bands
+          drawn into it once */}
       {active && (
         <div
           className="dv-layer dv-spin absolute"
-          style={{ width: orbit + 20, height: orbit + 20, animationDuration: "9s" }}
+          style={{ width: orbit + 18, height: orbit + 18, animationDuration: "9s" }}
         >
-          <div className="absolute inset-0 rounded-full" style={{ background: ARC, ...rim(22, true) }} />
-          <div
-            className="absolute rounded-full"
-            style={{ inset: 10, background: ARC, ...rim(6) }}
-          />
+          <div className="absolute inset-0 rounded-full" style={{ background: ARC, ...rim(20, true) }} />
+          <div className="absolute rounded-full" style={{ inset: 9, background: ARC, ...rim(5) }} />
         </div>
       )}
 
-      {/* expanding sound rings, a third of the way apart */}
+      {/* sound going out, two rings half a cycle apart */}
       {active &&
-        [0, 1, 2].map((i) => (
+        [0, 1].map((i) => (
           <span
             key={i}
-            className="dv-layer dv-ripple absolute rounded-full border-2 border-primary/40"
-            style={{ width: ring * 1.05, height: ring * 1.05, animationDelay: `${-i * 2}s` }}
+            className="dv-layer dv-ripple dv-desktop absolute rounded-full border border-primary/30"
+            style={{ width: ring * 1.04, height: ring * 1.04, animationDelay: `${-i * 3}s` }}
           />
         ))}
 
-      {/* slowly counter-rotating dashed halo */}
-      {active && (
-        <svg
-          className="dv-layer dv-spin-back absolute"
-          width={size * 0.98}
-          height={size * 0.98}
-          viewBox="0 0 100 100"
-          style={{ animationDuration: "40s" }}
-        >
-          <circle
-            cx="50"
-            cy="50"
-            r="47"
-            fill="none"
-            stroke="var(--primary)"
-            strokeOpacity="0.3"
-            strokeWidth="0.6"
-            strokeDasharray="1 6"
-            strokeLinecap="round"
-          />
-        </svg>
-      )}
-
-      {/* ORBITING LIGHT DOT — a glowing bead that circles the visual */}
+      {/* the ember: a warm bead circling, the one warm thing on the page */}
       {active && (
         <div
           className="dv-layer dv-spin absolute"
-          style={{ width: orbit, height: orbit, animationDuration: "12s" }}
+          style={{ width: orbit, height: orbit, animationDuration: "14s" }}
         >
           <span
-            className="dv-layer dv-pulse absolute left-1/2 top-0 -ml-1.5 -mt-1.5 size-3 rounded-full bg-white"
-            style={{ boxShadow: "0 0 12px 4px rgba(255,150,90,0.9), 0 0 4px 1px #fff" }}
+            className="dv-layer dv-pulse absolute left-1/2 top-0 -ml-[5px] -mt-[5px] size-2.5 rounded-full"
+            style={{
+              background: "var(--ember)",
+              boxShadow: "0 0 10px 3px color-mix(in oklch, var(--ember) 70%, transparent), 0 0 3px 1px #fff",
+            }}
           />
         </div>
       )}
 
-      {/* floating headphone picture. Nothing inside it reaches past its
-          edge, so there is nothing to trim. */}
+      {/* the picture, floating. Nothing inside reaches past its edge. */}
       <div
         className={cn(
-          "dv-layer relative rounded-full border border-white/20 shadow-[var(--shadow-lg)]",
+          "dv-layer relative rounded-full border border-[var(--edge-light)] shadow-[var(--shadow-lg)]",
           active && "dv-float",
         )}
         style={{ width: ring, height: ring }}
       >
-        <div className="absolute inset-0 rounded-full bg-gradient-to-br from-surface-2 to-card" />
-        <div className="absolute inset-0 p-[14%]">
+        <div className="absolute inset-0 rounded-full bg-gradient-to-br from-surface-2 via-card to-card" />
+        {/* a faint second ring inside, like a lens */}
+        <div className="absolute inset-[7%] rounded-full border border-[var(--facet-line)]" />
+        <div className="absolute inset-0 p-[15%]">
           <DeviceMark kind={kind} active={active} />
         </div>
-        {/* subtle inner sheen */}
-        <div className="pointer-events-none absolute inset-0 rounded-full bg-gradient-to-tr from-transparent via-transparent to-white/15" />
-
-        {/* a highlight sweeping across the picture: plain white at low
-            opacity on a round layer of its own, fading out toward the
-            middle so that it reads as light catching the rim rather than
-            as a beam from the centre */}
+        {/* light catching the rim as it turns */}
         {active && (
           <div
             className="dv-layer dv-spin pointer-events-none absolute inset-0 rounded-full"
             style={{
-              animationDuration: "10s",
+              animationDuration: "11s",
               background:
-                "conic-gradient(from 0deg, transparent 0deg, transparent 285deg, rgba(255,255,255,0.05) 315deg, rgba(255,255,255,0.26) 348deg, rgba(255,255,255,0.05) 357deg, transparent 360deg)",
-              WebkitMask: "radial-gradient(circle, transparent 18%, #000 78%)",
-              mask: "radial-gradient(circle, transparent 18%, #000 78%)",
+                "conic-gradient(from 0deg, transparent 0deg, transparent 290deg, rgba(255,255,255,0.04) 318deg, rgba(255,255,255,0.2) 348deg, rgba(255,255,255,0.04) 357deg, transparent 360deg)",
+              WebkitMask: "radial-gradient(circle, transparent 22%, #000 80%)",
+              mask: "radial-gradient(circle, transparent 22%, #000 80%)",
             }}
           />
         )}
       </div>
 
-      {/* soft contact shadow beneath — again a gradient rather than a blur */}
+      {/* contact shadow beneath — a gradient rather than a blur */}
       <div
         className={cn("dv-layer absolute rounded-full", active ? "dv-shadow" : "opacity-30")}
         style={{
-          width: size * 0.46,
-          height: size * 0.08,
+          width: size * 0.44,
+          height: size * 0.07,
           bottom: size * 0.05,
-          background: "radial-gradient(closest-side, rgba(0,0,0,0.5) 0%, rgba(0,0,0,0.25) 45%, transparent 100%)",
+          background:
+            "radial-gradient(closest-side, rgba(0,0,0,0.45) 0%, rgba(0,0,0,0.2) 45%, transparent 100%)",
         }}
       />
     </div>

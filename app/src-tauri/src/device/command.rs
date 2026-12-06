@@ -64,6 +64,19 @@ pub enum DeviceCommand {
     SetNoiseControlLevel {
         level: u8,
     },
+    /// Wind block in the custom mode the headphones are in.
+    #[serde(rename_all = "camelCase")]
+    SetWindBlock {
+        enabled: bool,
+    },
+    /// A new custom mode in a free slot: a name, a noise-cancellation level
+    /// 0-10 (10 the most) and wind block.
+    #[serde(rename_all = "camelCase")]
+    CreateCustomMode {
+        name: String,
+        level: u8,
+        wind_block: bool,
+    },
     /// Switch to one of the modes the device lists, by the slot it lists it
     /// under — as the snapshot's `noiseModes` gave it. Checked against the
     /// device's own list before anything is sent.
@@ -134,6 +147,15 @@ impl DeviceCommand {
                     )));
                 }
             }
+            Self::CreateCustomMode { name, level, .. } => {
+                if *level > 10 {
+                    return Err(DeviceError::InvalidInput(format!(
+                        "noise control level must be 0-10, got {level}"
+                    )));
+                }
+                crate::bose::bmap::custom::check_mode_name(name)
+                    .map_err(DeviceError::InvalidInput)?;
+            }
             Self::SetEqualizer { settings } => {
                 if !settings.is_within_range() {
                     return Err(DeviceError::InvalidInput(format!(
@@ -163,13 +185,12 @@ impl DeviceCommand {
                     )));
                 }
             }
-            Self::SetPairedDeviceConnection { device, .. } => {
-                if !is_paired_device_id(device) {
+            Self::SetPairedDeviceConnection { device, .. }
+                if !is_paired_device_id(device) => {
                     return Err(DeviceError::InvalidInput(
                         "that is not one of the headphones' paired devices".to_string(),
                     ));
                 }
-            }
             // Reads, connection changes, media keys, mute and the multipoint
             // switch carry no parameters that can be out of range.
             _ => {}
@@ -186,6 +207,8 @@ impl DeviceCommand {
                 | Self::SetSystemMute { .. }
                 | Self::SetNoiseControl { .. }
                 | Self::SetNoiseControlLevel { .. }
+                | Self::SetWindBlock { .. }
+                | Self::CreateCustomMode { .. }
                 | Self::SelectNoiseMode { .. }
                 | Self::SetEqualizer { .. }
                 | Self::SetMultipoint { .. }
@@ -222,6 +245,8 @@ impl DeviceCommand {
             Self::MediaPrevious => "media_previous",
             Self::SetNoiseControl { .. } => "set_noise_control",
             Self::SetNoiseControlLevel { .. } => "set_noise_control_level",
+            Self::SetWindBlock { .. } => "set_wind_block",
+            Self::CreateCustomMode { .. } => "create_custom_mode",
             Self::SelectNoiseMode { .. } => "select_noise_mode",
             Self::SetEqualizer { .. } => "set_equalizer",
             Self::SetMultipoint { .. } => "set_multipoint",

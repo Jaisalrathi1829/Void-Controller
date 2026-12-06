@@ -101,6 +101,25 @@ pub trait BoseDevice: Send + Sync {
     /// `Applied` only when the device then reports that level.
     async fn set_noise_control_level(&self, level: u8) -> DeviceResult<CommandOutcome>;
 
+    /// Wind block in the custom mode the device is in. Same verification
+    /// requirement as `set_noise_control`.
+    async fn set_wind_block(&self, enabled: bool) -> DeviceResult<CommandOutcome> {
+        let _ = enabled;
+        Ok(CommandOutcome::unsupported("Wind block cannot be set on this device."))
+    }
+
+    /// Sets up a new custom mode in a free slot. `Applied` only when the
+    /// device then lists it.
+    async fn create_custom_mode(
+        &self,
+        name: &str,
+        level: u8,
+        wind_block: bool,
+    ) -> DeviceResult<CommandOutcome> {
+        let _ = (name, level, wind_block);
+        Ok(CommandOutcome::unsupported("New modes cannot be set up on this device."))
+    }
+
     async fn equalizer(&self) -> DeviceResult<Option<EqState>>;
 
     /// Same verification requirement as `set_noise_control`.

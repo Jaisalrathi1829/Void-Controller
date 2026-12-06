@@ -145,6 +145,11 @@ export interface NoiseModeOption {
   adjustable: boolean;
   /** The mode the device last said it is in. */
   active: boolean;
+  /**
+   * Wind block, for a custom mode whose wind block can be changed from here,
+   * as the device last reported it. Absent otherwise.
+   */
+  windBlock?: boolean;
 }
 
 /**
@@ -292,6 +297,8 @@ export interface DeviceSnapshot {
    * absent until it has said which mode it is in.
    */
   noiseModes?: NoiseModeOption[] | null;
+  /** A new custom mode can be set up: one of the device's editable slots is free. */
+  canAddMode?: boolean;
   /** Whether multipoint is on, as the headphones last said. */
   multipoint?: MultipointState | null;
   /** The touch shortcut, on earbuds. */

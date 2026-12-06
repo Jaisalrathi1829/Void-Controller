@@ -374,7 +374,7 @@ pub fn enumerate_instance_ids(filter: &str) -> Vec<String> {
         // The result is a double-null-terminated multi-string.
         buf.split(|&c| c == 0)
             .filter(|s| !s.is_empty())
-            .map(|s| String::from_utf16_lossy(s))
+            .map(String::from_utf16_lossy)
             .collect()
     }
 }

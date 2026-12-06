@@ -1525,3 +1525,160 @@ headphones, and the phone application's side.
 
 Built: `Setups\Void_0.1.0_x64-setup.exe` (101 MB, 2026-10-17 22:54) and
 `Setups\Void-0.1.0-android-arm64.apk` (133 MB, 22:50). Committed with §22 and §23 on 2026-10-18.
+## 24. Smoother, lighter, and in the wolf's colours (2026-10-18)
+
+Asked for by the owner: "optimize this app for apk make it more smoother add
+many many more animations in every aspect of this app like small small
+things and redesign ui where ever needed get rid of AI looking UI add more
+interactive and more presentable match the wolf icon as colour gamette …
+make the usage of ram less … lag is very very very minimal … for both
+windows and apk."
+
+### The design
+
+| Part | Done |
+| --- | --- |
+| Palette | `styles/theme.css`, "Midnight": navy and silver from the icon, with one warm accent (`--ember`). The blue-violet gradients and drifting glows are gone |
+| Device picture | `DeviceVisual.tsx`: headphones and earbuds drawn low-poly — navy facets, each shaded by the way it faces the light, traced in silver — on a dial of ticks, a silver sweep and an ember bead circling |
+| Backdrop | `Backdrop.tsx`: one still field of facets in a corner, faded by each facet's own opacity |
+| Motion | `styles.css`: panels and rows arriving in turn (`.stagger`), presses (`.press`), lifts (`.panel`, `.tile`), the chosen item's highlight sliding (`motion.ts`), switches that spring and stretch, sliders whose value rises above the thumb while held, badges that pop, the wolf tipping its head back on hover, menus and dialogs opening and closing, an equalizer curve that glides (`EqualizerPage.tsx`), a radar while searching, numbers that count. All by transform and opacity |
+
+### What was made lighter
+
+| Change | Effect |
+| --- | --- |
+| The animation library (`motion`) removed; `zustand` and `tw-animate-css`, unused, removed | the code both windows share: 222 KB → 97 KB |
+| Pages other than the dashboard, and the main window's code in the widget's window, loaded only when needed | script loaded at start: main window 524 KB → 358 KB, widget 524 KB → 315 KB |
+| A device reading or now-playing reading that says what the last said no longer replaces it | the window is not redrawn every five seconds (device) and every second (now playing) for nothing |
+| Loops only where something is in motion: a connected dot pings once, a slider's halo shows only while held, the picture pauses off screen | the phone dashboard runs 7 loops, all inside the picture; before, every slider, dot and the two background glows also looped |
+| Arrivals fill backwards only | an element is not kept on a graphics layer of its own after it has arrived |
+| No blur behind the top bar or behind dialogs; no blurred layer moved in the now-playing card | nothing is blurred again on every frame |
+| A slider's thumb moved by a fraction of the track (`cqw`) | moving it never widens the page (it made the phone dashboard scroll sideways) |
+| Windows: the main window hidden in the tray or minimized sets its page `IsVisible` false, WebView2's memory target low, and suspends it (`src/idle.rs`); shown again, all three are undone | the page sleeps — no polling, no animation — and its graphics memory is given back |
+
+Measured on this PC, Void's process with its WebView2 processes, private
+memory, the start screen, the installed build of 2026-10-17 against this
+one, the same script for both (`measure_idle.ps1`):
+
+| | On screen | Minimized |
+| --- | --- | --- |
+| Before | ~194 MB (GPU 87.5, page 35.5) | ~190 MB |
+| After | ~184.5 MB (GPU 83.7, page 30.8) | ~171 MB |
+
+Most of it is WebView2's own: its browser process (~37 MB), network and
+storage services (~20 MB) and the base of its GPU process. On the way, two
+of this change's own costs were found by measuring and taken out: facets
+faded through an SVG mask (+16 MB of graphics memory) and a second facet
+field (+13 MB). Without any backdrop at all the start screen is ~178 MB.
+
+Not measured: the dashboard with the real headphones on Windows (the
+window could not be driven there without a hand on it), and anything on a
+phone. The phone gets the same page; its WebView does what Android does
+with an application in the background.
+
+Checked: 304 frontend tests, 663 Rust tests, clippy with warnings as errors
+(the two older warnings it reported fixed); by eye in the browser preview,
+day and night, at desktop and phone width, and the widget.
+
+Built: `Setups\Void_0.1.0_x64-setup.exe` (101 MB, 2026-10-18 12:06) and
+`Setups\Void-0.1.0-android-arm64.apk` (133 MB, 12:09). Not committed.
+
+## 25. bosectl 0.6.0, and version 0.1.1 (2026-12-06)
+
+Asked for by the owner: integrate what upstream (aaronsb/bosectl) had added
+since it was vendored, keep the application light and fluid, and build both
+packages as a new version, keeping the older ones — first 1.0.1, then, at
+the owner's word, 0.1.1.
+
+| Upstream 0.6.0 | In Void |
+| --- | --- |
+| QC Ultra Headphones (2nd Gen) 48-byte mode reply: wind block is byte 46, not 45 (byte 45 is set on every editable slot) | Taken with the vendored parser, which Void uses for that layout — the QC Ultra (2nd Gen) and QC Headphones (2nd Gen) no longer show wind block on for every custom mode. Test in `models.rs` |
+| Noise Cancelling Headphones 700 described: answers its settings only after `SETGET [9.2]` turns notifications on; name, EQ, multipoint and sidetone read but no write checked on hardware; noise level `SETGET [1.5]` | Void uses the description: the notifications request is sent on connecting (`link.rs`); the name, equalizer and multipoint are read and not changed — Void refuses those writes before sending anything, and does not offer their controls (`models::writable`); its noise level is left alone for now (`models::noise_unset`) and noise control is not offered. Tests in `models.rs` and `link.rs` |
+| Multipoint `[1.10]`: bit 0 is "on" | Already Void's reading since Experiment 11 (`07`/`06`) |
+| QC45 confirmed on hardware | Its description is the one Void already used |
+| Conformance harness, Python and C++ fixes, CI | Not used by Void |
+
+The vendored crate is upstream 0.6.0 (`vendor/bose-bmap/VENDORED.md`), with
+the same Windows build patch to `lib.rs`; upstream's 107 tests pass on
+Windows. Nothing changed in how much Void loads or how it draws: the update
+is native, and adds no work while the window is open.
+
+Version 0.1.1 everywhere (`tauri.conf.json`, `Cargo.toml`, both
+`package.json`). The packages are named for it; the 0.1.0 ones stay in
+`Setups`. Android's version code becomes 1001, so 0.1.1 installs over
+0.1.0.
+
+Checked: 667 Rust tests, 304 frontend tests, clippy with warnings as errors.
+Not checked: any of it on a QC Ultra (2nd Gen) or a 700 — none is here.
+
+Built: `Setups\Void_0.1.1_x64-setup.exe` (101 MB, 2026-12-06 12:10) and
+`Setups\Void-0.1.1-android-arm64.apk` (133 MB, 12:12). The 0.1.0 packages are kept beside them. Not committed.
+
+### Voice feedback: the first seconds (2026-12-06)
+
+The owner: "there is too much lag during voice feedback … it is fine after 8
+seconds". The first announcement after the model had been let go (8 s idle
+on a phone, 90 s on a computer) read and hashed the whole model again — 128
+MB, about 130 ms on this PC and longer on a phone — then loaded it and made
+the speech, all at normal priority beside the window. Now the model's files
+are read in full once per run (`assets::verify` remembers the size and time
+of files that passed), and the voice thread runs at background priority
+(below normal on Windows; Android's background priority, which the speech
+runtime's threads inherit). 136 voice tests pass; clippy clean. Not
+measured on the phone.
+
+Built: `Setups\Void_0.1.1_x64-setup.exe` (2026-12-06 13:33) and
+`Setups\Void-0.1.1-android-arm64.apk` (13:35, signed with Void's release key).
+
+
+## 26. Trimmed for customers; new custom modes and wind block — 0.1.2 (2026-12-06)
+
+The owner asked for everything that showed Void as a testing app to go,
+everywhere: the "Reported by the headphones at …" time stamp, the
+Verified/Ready capability badges (every page), the top bar's simulate-a-
+connection-state menu and the mock tray menu (`TrayMenu.tsx` deleted), the
+Device page's Connection Timeline, and the "Use Simulated Device" / "Try a
+simulated device" buttons on the no-device screens. The simulated device
+remains only in the browser preview and for anyone already switched to it
+(its banner still offers the way back to real hardware).
+
+Settings → About shows "VOID, Version x.y.z", stamped at build time from
+`tauri.conf.json` (`__APP_VERSION__` in `vite.config.ts`).
+
+Noise Control gains **New custom mode** — shown only when the headphones
+report a free editable slot (`DeviceSnapshot.canAddMode`). It takes a name
+(≤ 31 bytes UTF-8, not "None", not a name already in use), a noise-
+cancellation level 0–10 and wind block, writes the slot once
+(`custom::create_mode`, keeping the slot's prompt, spatial and ANC bytes)
+and reads it back until the headphones list it by that name, level and
+wind. The custom panel gains a **Wind Block** switch for the active custom
+mode, read → write once → read-back like the level (`custom::set_wind_block`,
+`SlotEdit::WindBlock`). Wind block is offered only where the headphones
+report it (`NoiseModeOption.windBlock`). QC Ultra (2nd gen) wind block is at
+byte 46 of the 48-byte status, not 45 — fixed.
+
+Not yet tried on the owner's headphones: creating a mode has no upstream
+capture to follow; the wind-block edit follows bosectl's captured 0→1→0 on
+the same layout (prince: status 46, set 38). Frontend 308 tests pass; Rust
+672 pass; clippy clean.
+
+Version 0.1.2. Every new setup gets the next 0.1.x; older setups stay in
+`Setups\`.
+
+Second pass, same day (the owner): with Wind Block on, the headphones run
+full noise cancellation and the level is not theirs to change — the custom
+panel shows a note in place of the slider, a new mode made with wind block
+is written at level 10, and `set_noise_control_level` refuses (nothing
+sent) when the active slot's wind block is on. Version shown beside VOID
+(sidebar and device chooser). Settings lost Appearance and Device
+(preferred device, auto reconnect — the saved values are kept and still
+used). Void opens in Light every time; the top bar's button switches
+Light ↔ Dark for that session (no System, not remembered).
+
+Built: `Setups\Windows\Void_0.1.2_x64-setup.exe` (2026-12-06 14:26, with the
+voice model) and `Setups\Android\Void-0.1.2-android-arm64.apk` (14:29,
+signed with Void's release key, CN=Void). From 0.1.2 `Setups\` is split:
+Windows installers in `Setups\Windows\`, Android packages in
+`Setups\Android\`, every earlier version kept beside the newest
+(`tools\collect-setups.ps1` moves any stray top-level ones in, and will not
+copy an unchanged APK again under a new version's name).

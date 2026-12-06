@@ -20,6 +20,7 @@ pub fn show_main(app: &AppHandle) {
     if let Some(window) = app.get_webview_window(MAIN_WINDOW) {
         let _ = window.unminimize();
         let _ = window.show();
+        crate::idle::set(&window, false);
         let _ = window.set_focus();
     }
 }

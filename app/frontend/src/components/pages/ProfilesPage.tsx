@@ -1,6 +1,5 @@
 import { useState } from "react";
 import { Plus, Trash2, Waves } from "lucide-react";
-import { motion } from "motion/react";
 import {
   Button,
   Panel,
@@ -49,40 +48,54 @@ export function ProfilesPage() {
         <p className="text-sm text-muted-foreground">
           Profiles are local presets. Applying one updates EQ, noise mode and wind block.
         </p>
-        <Button icon={<Plus className="size-4" />} onClick={openNew}>New Profile</Button>
+        <Button icon={<Plus className="size-4" />} iconAnim="spin" onClick={openNew}>New Profile</Button>
       </div>
 
       {profiles.length === 0 ? (
         <Panel className="flex flex-col items-center justify-center gap-3 py-16 text-center">
-          <div className="flex size-14 items-center justify-center rounded-2xl bg-accent text-primary">
+          <div className="float-soft flex size-14 items-center justify-center rounded-2xl bg-accent text-primary ring-1 ring-border">
             <Waves className="size-6" />
           </div>
           <div>
             <h3>You haven't created any profiles yet.</h3>
             <p className="mt-1 text-sm text-muted-foreground">Create a preset to switch settings in one tap.</p>
           </div>
-          <Button icon={<Plus className="size-4" />} onClick={openNew}>Create Profile</Button>
+          <Button icon={<Plus className="size-4" />} iconAnim="spin" onClick={openNew}>Create Profile</Button>
         </Panel>
       ) : (
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+        <div className="stagger grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
           {profiles.map((p) => (
-            <motion.div key={p.id} layout initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}>
-              <Panel className="flex h-full flex-col p-5">
+            <Panel key={p.id} className="flex h-full flex-col p-5">
                 <div className="flex items-start justify-between">
                   <div>
                     <h3>{p.name}</h3>
                     <div className="mt-0.5 text-xs text-muted-foreground">Last used {p.lastUsed}</div>
                   </div>
-                  <button onClick={() => deleteProfile(p.id)} className="rounded-md p-1 text-muted-foreground outline-none hover:bg-error-subtle hover:text-error">
-                    <Trash2 className="size-4" />
+                  <button
+                    onClick={() => deleteProfile(p.id)}
+                    aria-label={`Delete ${p.name}`}
+                    className="press group rounded-md p-1.5 text-muted-foreground outline-none transition-colors hover:bg-error-subtle hover:text-error focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <Trash2 className="size-4 transition-transform duration-300 ease-[var(--ease-spring)] group-hover:-rotate-12 group-hover:scale-110" />
                   </button>
                 </div>
 
                 <div className="my-4 grid grid-cols-3 gap-2 text-center">
                   {(["bass", "mid", "treble"] as const).map((b) => (
-                    <div key={b} className="rounded-lg bg-surface-2 py-2">
-                      <div className="text-sm tabular-nums">{fmt(p.eq[b])}</div>
-                      <div className="text-xs uppercase text-muted-foreground">{b}</div>
+                    <div key={b} className="relative overflow-hidden rounded-lg bg-surface-2 py-2 ring-1 ring-inset ring-border">
+                      {/* how far the band is set, as a fill rising from the middle */}
+                      <span
+                        aria-hidden
+                        className="absolute inset-x-0 bottom-1/2 h-1/2 origin-bottom bg-chart-4/15 transition-transform duration-500"
+                        style={{
+                          transform: `scaleY(${Math.abs(p.eq[b]) / 10})`,
+                          transformOrigin: p.eq[b] >= 0 ? "bottom" : "top",
+                          bottom: p.eq[b] >= 0 ? "50%" : undefined,
+                          top: p.eq[b] < 0 ? "50%" : undefined,
+                        }}
+                      />
+                      <div className="relative text-sm tabular-nums">{fmt(p.eq[b])}</div>
+                      <div className="relative text-[10px] uppercase tracking-wider text-muted-foreground">{b}</div>
                     </div>
                   ))}
                 </div>
@@ -97,8 +110,7 @@ export function ProfilesPage() {
                   <Button className="flex-1" onClick={() => applyProfile(p)}>Apply</Button>
                   <Button variant="outline" onClick={() => openEdit(p)}>Edit</Button>
                 </div>
-              </Panel>
-            </motion.div>
+            </Panel>
           ))}
         </div>
       )}
@@ -124,7 +136,7 @@ export function ProfilesPage() {
                 value={editing.name}
                 onChange={(e) => setEditing({ ...editing, name: e.target.value })}
                 placeholder="e.g. Focus"
-                className="w-full rounded-lg border border-border bg-input-background px-3 py-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="w-full rounded-lg border border-border bg-input-background px-3 py-2 text-sm outline-none transition-[border-color,box-shadow] duration-200 focus:border-ring/60 focus-visible:ring-2 focus-visible:ring-ring/50"
               />
             </div>
             <div className="space-y-4">

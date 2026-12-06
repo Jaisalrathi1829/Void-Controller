@@ -42,6 +42,7 @@ export function describeMode(mode: NoiseModeOption): string {
   if (name === "wind") return "Noise cancellation that keeps wind noise down.";
   if (name === "off") return "Noise cancellation is off.";
   if (mode.preset) return "One of the modes built into your headphones.";
+  if (mode.adjustable && mode.windBlock) return "A mode you set up, with Wind Block on.";
   return mode.adjustable
     ? "A mode you set up. Its noise-cancellation level can be changed below."
     : "A mode you set up in the Bose app.";

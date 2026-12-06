@@ -12,7 +12,7 @@
 //! ```
 
 pub mod protocol;
-// [QC Control Center patch] Upstream's transport.rs is Linux-only (libc +
+// [Void patch] Upstream's transport.rs is Linux-only (libc +
 // std::os::fd) and is kept byte-identical. Other targets get the `Transport`
 // trait alone, so the platform-neutral BmapConnection still builds and callers
 // supply their own transport.
@@ -37,18 +37,18 @@ pub use device::{
 pub use error::{BmapError, BmapResult};
 pub use protocol::{Operator, BmapResponse};
 
-// [QC Control Center patch] `#[cfg(unix)]` on everything below that needs the
+// [Void patch] `#[cfg(unix)]` on everything below that needs the
 // Linux transport or libc errno values.
 #[cfg(unix)]
 use std::time::Duration;
 #[cfg(unix)]
 use transport::ConnectError;
 
+#[cfg(unix)]
 /// Connect to a BMAP device over Bluetooth RFCOMM.
 ///
 /// - `mac`: Bluetooth MAC address. Auto-detected if None.
 /// - `device_type`: Device type string. Auto-detected only when `mac` is None.
-#[cfg(unix)]
 pub fn connect(mac: Option<&str>, device_type: Option<&str>) -> BmapResult<BmapConnection<transport::RfcommTransport>> {
     let mac = mac.filter(|value| !value.is_empty());
     let device_type = device_type.filter(|value| !value.is_empty());
@@ -72,7 +72,7 @@ pub fn connect(mac: Option<&str>, device_type: Option<&str>) -> BmapResult<BmapC
     let config = devices::get_device(&resolved_type)
         .ok_or_else(|| BmapError::InvalidArg(format!("Unknown device: {}", resolved_type)))?;
 
-    let transport = open_transport(&mac, config.rfcomm_channel, config.init_packet)?;
+    let transport = open_transport(&mac, config.rfcomm_channel, config.init_packet, config.notifications)?;
     Ok(BmapConnection::new(transport, config))
 }
 
@@ -95,13 +95,13 @@ mod tests {
 /// so the device's configured channel is a first guess rather than a fact.
 pub const FALLBACK_CHANNELS: [u8; 3] = [2, 8, 9];
 
+#[cfg(unix)]
 /// Backoff before each retry of a channel that answered EBUSY or
 /// ECONNREFUSED: the headset is still tearing down the previous RFCOMM link,
 /// or has not re-listened on the channel yet. The same channel is retried
 /// after each delay before the probe moves on. ECONNREFUSED is retried only on
 /// the configured channel: a fallback that refuses is usually just not a BMAP
 /// channel. Linux only; the macOS transport's errors carry no errno.
-#[cfg(unix)]
 pub const RETRY_DELAYS: [Duration; 3] = [
     Duration::from_millis(500),
     Duration::from_millis(1000),
@@ -121,29 +121,32 @@ fn is_retryable(errno: Option<i32>, configured: bool) -> bool {
     }
 }
 
+#[cfg(unix)]
 /// Connect on the configured channel, then probe fallbacks.
 ///
 /// A socket that accepts the connection is not proof of BMAP — several
 /// channels accept and stay silent — so each fallback is confirmed with a
-/// firmware GET [0.5] before it is returned.
-#[cfg(unix)]
+/// firmware GET [0.5] before it is returned. The device's notifications
+/// payload, if it has one, is sent on the channel that is returned.
 fn open_transport(
     mac: &str,
     channel: u8,
     init_packet: Option<device::Addr>,
+    notifications: Option<&[u8]>,
 ) -> BmapResult<transport::RfcommTransport> {
     probe_channels(
         mac,
         channel,
         init_packet,
+        notifications,
         |ch| transport::RfcommTransport::try_connect(mac, ch),
         std::thread::sleep,
     )
 }
 
+#[cfg(unix)]
 /// Open `ch`, retrying EBUSY (and ECONNREFUSED on the configured channel)
 /// after each of [`RETRY_DELAYS`].
-#[cfg(unix)]
 fn connect_with_retry<T>(
     ch: u8,
     configured: bool,
@@ -163,6 +166,7 @@ fn connect_with_retry<T>(
     }
 }
 
+#[cfg(unix)]
 /// Channel probe behind [`open_transport`], with connect and sleep injected
 /// so tests run without sockets or real delays.
 ///
@@ -170,11 +174,11 @@ fn connect_with_retry<T>(
 /// [`BmapError::Busy`]: the headset is there, so probing other channels would
 /// only add delay. A fallback still busy at the end is reported the same way
 /// rather than "no channel found".
-#[cfg(unix)]
 fn probe_channels<T: Transport>(
     mac: &str,
     channel: u8,
     init_packet: Option<device::Addr>,
+    notifications: Option<&[u8]>,
     mut connect: impl FnMut(u8) -> Result<T, ConnectError>,
     mut sleep: impl FnMut(Duration),
 ) -> BmapResult<T> {
@@ -204,9 +208,11 @@ fn probe_channels<T: Transport>(
         if i == 0 {
             // Configured channel connected: trust it, send init if needed.
             send_init(&transport, init_packet)?;
+            enable_notifications(&transport, notifications)?;
             return Ok(transport);
         }
         if speaks_bmap(&transport, init_packet) {
+            enable_notifications(&transport, notifications)?;
             return Ok(transport);
         }
         // transport dropped here, closing the socket
@@ -241,8 +247,18 @@ fn send_init(transport: &impl Transport, init_packet: Option<device::Addr>) -> B
     Ok(())
 }
 
-/// Send a firmware GET and return true on any parseable BMAP reply.
 #[cfg(unix)]
+/// Send the device's SETGET [9.2] NotificationByFblock payload, if it has one.
+fn enable_notifications(transport: &impl Transport, payload: Option<&[u8]>) -> BmapResult<()> {
+    if let Some(payload) = payload {
+        let pkt = protocol::bmap_packet(9, 2, protocol::Operator::SetGet, payload);
+        transport.send_recv(&pkt)?;
+    }
+    Ok(())
+}
+
+#[cfg(unix)]
+/// Send a firmware GET and return true on any parseable BMAP reply.
 fn speaks_bmap(transport: &impl Transport, init_packet: Option<device::Addr>) -> bool {
     if send_init(transport, init_packet).is_err() {
         return false;
@@ -300,6 +316,7 @@ mod probe_tests {
         let result = probe_channels(
             "00:11:22:33:44:55",
             2,
+            None,
             None,
             |ch| {
                 h.attempts.borrow_mut().push(ch);
@@ -422,6 +439,7 @@ mod probe_tests {
             "00:11:22:33:44:55",
             2,
             None,
+            None,
             |ch| {
                 attempts.borrow_mut().push(ch);
                 Err(BmapError::Connection("Invalid MAC address".into()).into())
@@ -431,5 +449,55 @@ mod probe_tests {
         assert!(matches!(res, Err(BmapError::Connection(_))));
         assert_eq!(*attempts.borrow(), vec![2, 8, 9]);
         assert_eq!(*sleeps.borrow(), 0);
+    }
+}
+
+#[cfg(all(test, unix))]
+mod notification_tests {
+    use super::*;
+    use std::cell::RefCell;
+
+    #[derive(Default)]
+    struct RecordingTransport {
+        sent: RefCell<Vec<Vec<u8>>>,
+    }
+
+    impl Transport for RecordingTransport {
+        fn send_recv(&self, packet: &[u8]) -> BmapResult<Vec<u8>> {
+            self.sent.borrow_mut().push(packet.to_vec());
+            Ok(vec![packet[0], packet[1], 0x03, 0])
+        }
+        fn send_recv_drain(&self, packet: &[u8]) -> BmapResult<Vec<u8>> {
+            self.send_recv(packet)
+        }
+    }
+
+    /// Run the channel probe for `config` against a transport that connects
+    /// on the configured channel, and return what it sent.
+    fn probe_sent(config: device::DeviceConfig) -> Vec<Vec<u8>> {
+        let transport = probe_channels(
+            "00:11:22:33:44:55",
+            config.rfcomm_channel,
+            config.init_packet,
+            config.notifications,
+            |_| Ok::<_, ConnectError>(RecordingTransport::default()),
+            |_| {},
+        ).unwrap();
+        let sent = transport.sent.borrow().clone();
+        sent
+    }
+
+    #[test]
+    fn probe_enables_nc700_notifications() {
+        assert_eq!(probe_sent(devices::nc700()),
+                   vec![vec![0x09, 0x02, 0x02, 0x05, 0x01, 0x00, 0x05, 0x02, 0x37]]);
+    }
+
+    #[test]
+    fn probe_sends_no_notifications_for_other_devices() {
+        for name in ["qc_ultra2", "qc35", "qc_prince", "qc45"] {
+            let sent = probe_sent(devices::get_device(name).unwrap());
+            assert!(sent.iter().all(|p| p[..2] != [0x09, 0x02]), "{}: {:?}", name, sent);
+        }
     }
 }

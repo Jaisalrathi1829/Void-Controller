@@ -75,7 +75,7 @@ these it is:
 | --- | --- | --- |
 | **Tested** | QuietComfort Headphones (`0x4075`) | Everything in the capability matrix, each proven on the physical headphones |
 | **Documented** | QuietComfort Ultra Headphones (2nd Gen), QuietComfort Headphones (2nd Gen), QuietComfort Ultra Earbuds (2nd Gen), QuietComfort 45, QuietComfort Earbuds, Ultra Open Earbuds | Follows upstream's description of the model. Never run here. A custom mode's level is written only where its layout was checked on the model: the QC Ultra 2nd Gen headphones and earbuds. The QuietComfort Headphones (2nd Gen) are given the QC Ultra's description upstream, marked unconfirmed, so their modes are read and switched but never written into |
-| **Recognized** | Every other headphone and earbud model — QuietComfort Ultra (1st Gen), QuietComfort Ultra Earbuds (1st Gen), QuietComfort Earbuds II, 700, Sport Earbuds and the rest | Asks the questions every documented model answers the same way — name, equalizer, multipoint, its list of modes — and offers what it answers. Nothing is written into its modes |
+| **Recognized** | Every other headphone and earbud model — QuietComfort Ultra (1st Gen), QuietComfort Ultra Earbuds (1st Gen), QuietComfort Earbuds II, Sport Earbuds and the rest | Asks the questions every documented model answers the same way — name, equalizer, multipoint, its list of modes — and offers what it answers. Nothing is written into its modes |
 | Documented, by level | QuietComfort 35 and 35 II | Their noise cancellation is a level, not a mode: Void offers the levels the headphones list — High, Low, Off — and sets one by upstream's description of the QC35, confirming it by reading it back. No equalizer, Aware mode, custom level or profiles: they have none. The QC35 II has been used by the owner, on the phone |
 
 Whatever the model, a change counts only when the device reports it, so a
@@ -125,7 +125,7 @@ paired devices are asked on every model and shown if it answers.
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Hearphones | `0x4015` | Headphones | Recognized | Asked on connection: modes, levels, or none | No | If it answers | Level |
 | Hearphones II | `0x402B` | Headphones | Recognized | Asked on connection: modes, levels, or none | No | If it answers | Level |
-| Noise Cancelling Headphones 700 | `0x4024` | Headphones | Recognized | Asked on connection: modes, levels, or none | No | If it answers | Level |
+| Noise Cancelling Headphones 700 | `0x4024` | Headphones | Described (upstream 0.6.0) | Not set from Void yet (a level at `[1.5]`, unchecked) | No | Read, not changed | Level |
 | ProFlight | `0x4021` | Headphones | Recognized | Asked on connection: modes, levels, or none | No | If it answers | Level |
 | QuietComfort 35 | `0x400C` | Headphones | Described | Levels: High, Low, Off | No | No | Level |
 | QuietComfort 35 II | `0x4020` | Headphones | Described | Levels: High, Low, Off | No | No | Level |
@@ -187,6 +187,27 @@ device: the headphones keep the track for the Bose app's signed-in
 connection, and Void does not get around that (protocol-notes,
 Experiment 17). Play and pause show as done when the headphones then report
 it; a skip cannot be confirmed.
+
+### Look, feel and weight
+
+The colours are the wolf's: deep navy facets traced in silver — navy on
+paper by day, silver on midnight by night — with one warm "ember" kept for
+the few things that should catch the eye. The headphones and earbuds are
+drawn low-poly, in the icon's manner, and a field of facets sits quietly in
+a corner of the window.
+
+Everything that moves — panels arriving in turn, highlights sliding to the
+chosen item, switches that stretch as they are pressed, numbers that count
+to a new value, the equalizer's curve gliding to its new shape — moves a
+layer by position, scale or opacity in CSS, which the graphics compositor
+carries without redrawing the page and without waiting on script. No
+animation library is loaded. Nothing loops at rest except the headphone
+picture, which stops when it is scrolled out of sight. Less motion, when
+the system asks for it, means none.
+
+Each window loads only its own code, and every page but the dashboard is
+loaded the first time it is opened. On Windows, a window hidden in the tray
+or minimized puts its page to sleep and asks WebView2 to keep its memory low.
 
 ### Desktop widget (optional)
 

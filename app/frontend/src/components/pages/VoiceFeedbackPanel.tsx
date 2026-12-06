@@ -29,7 +29,7 @@ function Row({
   children: React.ReactNode;
 }) {
   return (
-    <div className="flex items-center justify-between gap-4 border-b border-border py-3.5 last:border-0">
+    <div className="-mx-2 flex items-center justify-between gap-4 rounded-lg border-b border-border px-2 py-3.5 transition-colors duration-200 last:border-0 hover:bg-accent/40">
       <div className={unavailable ? "opacity-60" : undefined}>
         <div className="text-sm">{title}</div>
         {desc && <div className="text-xs text-muted-foreground">{desc}</div>}
@@ -87,8 +87,9 @@ export function VoiceFeedbackPanel() {
       <div className="flex items-center justify-between">
         <SectionLabel>Voice Feedback</SectionLabel>
         <span
+          key={voice.state}
           data-testid="voice-state"
-          className={cn("rounded-md px-2 py-0.5 text-xs font-medium", meta.tone)}
+          className={cn("pop-in rounded-md px-2 py-0.5 text-xs font-medium", meta.tone)}
         >
           {meta.label}
         </span>
@@ -145,6 +146,7 @@ export function VoiceFeedbackPanel() {
             <Button
               variant="outline"
               size="sm"
+              iconAnim="spin"
               icon={<RefreshCw className="size-4" />}
               onClick={recheckVoice}
             >
@@ -215,6 +217,7 @@ export function VoiceFeedbackPanel() {
           <Button
             variant="outline"
             size="sm"
+            iconAnim="nudge"
             icon={<Play className="size-4" />}
             disabled={!canSpeak}
             onClick={testVoice}

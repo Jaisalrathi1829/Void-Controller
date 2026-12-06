@@ -1,56 +1,78 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
-import {
-  BatteryFull,
-  BatteryLow,
-  BatteryWarning,
-  Bluetooth,
-  Check,
-  CircleHelp,
-  CircleDot,
-  Loader2,
-  MinusCircle,
-  Zap,
-} from "lucide-react";
-import { motion, useMotionValue, useSpring } from "motion/react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { BatteryWarning, Bluetooth, Loader2, Zap } from "lucide-react";
+import { useSlidingIndicator } from "./motion";
 import { cn } from "./ui/utils";
 import { hostPlatform } from "@/services/ipc";
-import { capabilityMeta, type Capability, type ConnectionState } from "../store";
+import { type ConnectionState } from "../store";
 
 /* ---------------------------------------------------------------
- * AnimatedNumber — spring-counts to its target value
+ * AnimatedNumber — counts to its value
+ *
+ * React renders the value itself; a change is then counted toward it by
+ * writing the digits into that same text node on each animation frame, so
+ * nothing re-renders while it counts and React's node stays React's. The
+ * first value appears as itself: only a change is counted.
  * --------------------------------------------------------------- */
 export function AnimatedNumber({ value, suffix = "" }: { value: number; suffix?: string }) {
-  const mv = useMotionValue(value);
-  const spring = useSpring(mv, { stiffness: 120, damping: 20 });
-  const [display, setDisplay] = useState(value);
-  useEffect(() => {
-    mv.set(value);
-  }, [value, mv]);
-  useEffect(() => spring.on("change", (v) => setDisplay(Math.round(v))), [spring]);
+  const ref = useRef<HTMLSpanElement>(null);
+  const shown = useRef(value);
+
+  useLayoutEffect(() => {
+    const node = ref.current?.firstChild;
+    const from = shown.current;
+    shown.current = value;
+    if (!(node instanceof Text) || from === value) return;
+    const still =
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (still || typeof requestAnimationFrame !== "function") return;
+    const write = (v: number) => {
+      node.nodeValue = `${v}${suffix}`;
+    };
+    write(from);
+    const start = performance.now();
+    const duration = 650;
+    let frame = 0;
+    let last = from;
+    const tick = (now: number) => {
+      const t = Math.min(1, (now - start) / duration);
+      const v = Math.round(from + (value - from) * (1 - Math.pow(1 - t, 3)));
+      if (v !== last) {
+        last = v;
+        write(v);
+      }
+      if (t < 1) frame = requestAnimationFrame(tick);
+    };
+    frame = requestAnimationFrame(tick);
+    return () => {
+      cancelAnimationFrame(frame);
+      write(value);
+    };
+  }, [value, suffix]);
+
   return (
-    <span className="tabular-nums">
-      {display}
-      {suffix}
+    <span ref={ref} className="tabular-nums">
+      {`${value}${suffix}`}
     </span>
   );
 }
 
 /* ---------------------------------------------------------------
- * Card / Panel — animated surface used app-wide (entrance + hover lift)
+ * Panel — the surface everything sits on
+ *
+ * Arrives, and lifts under the pointer, by CSS (`.panel`, `.panel-enter`):
+ * a panel that waited on script to become visible would be a page left
+ * blank whenever script is busy.
  * --------------------------------------------------------------- */
 export function Panel({
   className,
   children,
   ...props
 }: React.HTMLAttributes<HTMLDivElement>) {
-  // Arrives and lifts by CSS. A panel is most of a page, and one that waits
-  // on script to become visible is a page that stays blank whenever script
-  // is busy, which on a phone it can be for a noticeable moment.
   return (
     <div
       className={cn(
-        "panel-enter rounded-xl border border-border bg-card shadow-[var(--shadow-sm)]",
-        "transition-[translate,box-shadow] duration-200 hover:-translate-y-1 hover:shadow-[var(--shadow-lg)]",
+        "panel panel-enter rounded-xl border border-border bg-card shadow-[var(--shadow-sm)]",
         className,
       )}
       {...props}
@@ -60,17 +82,19 @@ export function Panel({
   );
 }
 
+/** A section's name: small capitals, led by a facet. */
 export function SectionLabel({ children }: { children: ReactNode }) {
   return (
-    <div className="text-xs uppercase tracking-wider text-muted-foreground font-medium">
+    <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
+      <svg aria-hidden viewBox="0 0 8 8" className="size-2 shrink-0 text-primary/70">
+        <path d="M4 0 8 4 4 8 0 4Z" fill="currentColor" />
+      </svg>
       {children}
     </div>
   );
 }
 
-/* ---------------------------------------------------------------
- * CapabilityBadge — never relies on color alone (icon + text)
- * --------------------------------------------------------------- */
+/* Colours for a status, with a light background. */
 const toneStyles: Record<string, string> = {
   success: "bg-success-subtle text-success",
   info: "bg-info-subtle text-info",
@@ -78,43 +102,6 @@ const toneStyles: Record<string, string> = {
   warning: "bg-warning-subtle text-warning",
   muted: "bg-muted/60 text-muted-foreground/70",
 };
-
-const capIcon: Record<Capability, ReactNode> = {
-  verified: <Check className="size-3" />,
-  supported: <Check className="size-3" />,
-  unknown: <CircleHelp className="size-3" />,
-  ready: <CircleDot className="size-3" />,
-  unsupported: <MinusCircle className="size-3" />,
-};
-
-export function CapabilityBadge({ cap, className }: { cap: Capability; className?: string }) {
-  const meta = capabilityMeta[cap];
-  return (
-    <motion.span
-      key={cap}
-      title={meta.note}
-      initial={{ opacity: 0, scale: 0.7 }}
-      animate={{ opacity: 1, scale: 1 }}
-      whileHover={{ scale: 1.08 }}
-      transition={{ type: "spring", stiffness: 500, damping: 22 }}
-      className={cn(
-        "inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-xs font-medium",
-        toneStyles[meta.tone],
-        className,
-      )}
-    >
-      <motion.span
-        initial={{ rotate: -90, opacity: 0 }}
-        animate={{ rotate: 0, opacity: 1 }}
-        transition={{ delay: 0.05 }}
-        className="inline-flex"
-      >
-        {capIcon[cap]}
-      </motion.span>
-      {meta.label}
-    </motion.span>
-  );
-}
 
 /* ---------------------------------------------------------------
  * ConnectionBadge
@@ -135,11 +122,11 @@ const connMeta: Record<
 };
 
 const dotColor: Record<string, string> = {
-  success: "bg-success",
-  info: "bg-info",
-  neutral: "bg-muted-foreground",
-  warning: "bg-warning",
-  muted: "bg-error",
+  success: "bg-success text-success",
+  info: "bg-info text-info",
+  neutral: "bg-muted-foreground text-muted-foreground",
+  warning: "bg-warning text-warning",
+  muted: "bg-error text-error",
 };
 
 export function ConnectionBadge({ state, className }: { state: ConnectionState; className?: string }) {
@@ -152,15 +139,18 @@ export function ConnectionBadge({ state, className }: { state: ConnectionState; 
         className,
       )}
     >
-      <span className="relative flex size-1.5">
-        {m.pulse && (
-          <span className={cn("absolute inline-flex size-full animate-ping rounded-full opacity-75", dotColor[m.tone])} />
+      {/* A state in motion pulses; one arrived at pings once and rests. */}
+      <span
+        key={state}
+        className={cn(
+          "relative inline-flex size-1.5 rounded-full",
+          dotColor[m.tone],
+          m.pulse ? "pulse-grow" : state === "connected" && "ping-once",
         )}
-        <span
-          className={cn("pulse-grow relative inline-flex size-1.5 rounded-full", dotColor[m.tone])}
-        />
+      />
+      <span key={`l-${state}`} className="fade-in">
+        {m.label}
       </span>
-      {m.label}
     </span>
   );
 }
@@ -168,6 +158,41 @@ export function ConnectionBadge({ state, className }: { state: ConnectionState; 
 /* ---------------------------------------------------------------
  * BatteryIndicator
  * --------------------------------------------------------------- */
+
+/** A battery drawn with its level: the fill is scaled to it, and glides. */
+function BatteryGlyph({ level, tone, charging, large }: { level: number; tone: string; charging?: boolean; large?: boolean }) {
+  const w = large ? 26 : 20;
+  const h = large ? 13 : 10;
+  return (
+    <span
+      aria-hidden
+      className={cn("relative inline-flex shrink-0 items-center", charging && "pulse-grow-slight")}
+      style={{ width: w + 3, height: h }}
+    >
+      <span
+        className="absolute inset-y-0 left-0 rounded-[3px] border border-current opacity-70"
+        style={{ width: w }}
+      />
+      <span
+        className="absolute right-0 top-1/2 -translate-y-1/2 rounded-r-sm bg-current opacity-70"
+        style={{ width: 2, height: h * 0.45 }}
+      />
+      <span className="absolute inset-y-[2px] left-[2px] overflow-hidden rounded-[1.5px]" style={{ width: w - 4 }}>
+        <span
+          className={cn("battery-fill block h-full w-full", tone)}
+          style={{ transform: `scaleX(${Math.max(0.04, Math.min(1, level / 100))})` }}
+        />
+      </span>
+      {charging && (
+        <Zap
+          className="absolute left-1/2 top-1/2 size-[10px] -translate-x-1/2 -translate-y-1/2 fill-current text-card"
+          strokeWidth={0}
+        />
+      )}
+    </span>
+  );
+}
+
 export function BatteryIndicator({
   level,
   charging,
@@ -203,16 +228,11 @@ export function BatteryIndicator({
   const tone = level <= 10 ? "error" : level <= 20 ? "warning" : "success";
   const colorClass =
     tone === "error" ? "text-error" : tone === "warning" ? "text-warning" : "text-success";
-  const Icon = charging ? Zap : level <= 10 ? BatteryWarning : level <= 20 ? BatteryLow : BatteryFull;
+  const fill = tone === "error" ? "bg-error" : tone === "warning" ? "bg-warning" : "bg-success";
   return (
     <span className={cn("inline-flex items-center gap-1.5", colorClass, size === "lg" && "gap-2")}>
-      <span
-        className={cn(
-          "inline-flex",
-          charging ? "pulse-grow-slight" : level <= 20 ? "pulse-fade" : undefined,
-        )}
-      >
-        <Icon className={size === "lg" ? "size-5" : "size-4"} />
+      <span className={cn("inline-flex", !charging && level <= 20 && "pulse-fade")}>
+        <BatteryGlyph level={level} tone={fill} charging={charging} large={size === "lg"} />
       </span>
       {showLabel && (
         <span className={cn(size === "lg" ? "text-base font-medium" : "text-sm")}>
@@ -223,9 +243,6 @@ export function BatteryIndicator({
   );
 }
 
-/* ---------------------------------------------------------------
- * SegmentedControl — premium pill segmented control
- * --------------------------------------------------------------- */
 /**
  * Each battery of a device with several — earbuds and their case — as the
  * device reported them. Nothing when there are none.
@@ -240,12 +257,12 @@ export function BatteryParts({
   if (parts.length === 0) return null;
   return (
     <ul
-      className={cn("flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-sm", className)}
+      className={cn("stagger flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-sm", className)}
       aria-label="Battery of each part"
       data-testid="battery-parts"
     >
       {parts.map((p) => (
-        <li key={p.name} className="inline-flex items-center gap-1.5">
+        <li key={p.name} className="fade-up inline-flex items-center gap-1.5">
           <span className="text-muted-foreground">{p.name}</span>
           <span className="tabular-nums font-medium">{p.percent}%</span>
         </li>
@@ -254,6 +271,9 @@ export function BatteryParts({
   );
 }
 
+/* ---------------------------------------------------------------
+ * SegmentedControl — the chosen option's pill slides to it
+ * --------------------------------------------------------------- */
 export function SegmentedControl<T extends string>({
   options,
   value,
@@ -283,34 +303,44 @@ export function SegmentedControl<T extends string>({
   disabled?: boolean;
   className?: string;
 }) {
-  const idRef = useRef(Math.random().toString(36).slice(2));
-  const id = idRef.current;
+  const list = useRef<HTMLDivElement>(null);
+  const pill = useSlidingIndicator(list, value);
   return (
     <div
+      ref={list}
       role="tablist"
       aria-disabled={disabled}
       className={cn(
-        "inline-flex items-center gap-1 rounded-lg border border-border bg-surface-2 p-1",
+        "relative inline-flex items-center gap-1 rounded-xl border border-border bg-surface-2 p-1",
         disabled && "opacity-50",
         className,
       )}
     >
+      {/* the chosen option's pill, sliding to it */}
+      {pill.shown && (
+        <span
+          aria-hidden
+          data-ready={pill.ready || undefined}
+          className="slide-indicator rounded-lg bg-primary shadow-[var(--shadow-sm)]"
+          style={pill.style}
+        />
+      )}
       {options.map((o) => {
         const active = o.value === value;
         const off = disabled || !!o.disabled;
         return (
-          <motion.button
+          <button
             key={o.value}
             role="tab"
             aria-selected={active}
+            data-active={active || undefined}
             disabled={off}
             title={o.disabled ? o.hint : undefined}
             onClick={() => !off && onChange(o.value)}
-            whileTap={off ? undefined : { scale: 0.94 }}
             className={cn(
-              "relative inline-flex items-center justify-center gap-2 rounded-md px-4 py-1.5 text-sm outline-none",
+              "press relative inline-flex items-center justify-center gap-2 rounded-lg px-4 py-1.5 text-sm outline-none transition-colors duration-200",
               "focus-visible:ring-2 focus-visible:ring-ring",
-              active ? "text-foreground" : "text-muted-foreground",
+              active ? "text-primary-foreground" : "text-muted-foreground",
               !off && !active && "hover:text-foreground",
               !off && "cursor-pointer",
               // Dim a single disabled option only when the whole control is
@@ -318,18 +348,11 @@ export function SegmentedControl<T extends string>({
               o.disabled && !disabled && "cursor-not-allowed opacity-45",
             )}
           >
-            {active && (
-              <motion.span
-                layoutId={`seg-${id}`}
-                className="absolute inset-0 rounded-md bg-card shadow-[var(--shadow-sm)]"
-                transition={{ type: "spring", stiffness: 400, damping: 32 }}
-              />
-            )}
             <span className="relative inline-flex items-center gap-2">
-              {o.icon}
+              {o.icon && <span className="seg-ico">{o.icon}</span>}
               {o.label}
             </span>
-          </motion.button>
+          </button>
         );
       })}
     </div>
@@ -337,7 +360,12 @@ export function SegmentedControl<T extends string>({
 }
 
 /* ---------------------------------------------------------------
- * Range — accessible themed slider with labels
+ * Range — a slider
+ *
+ * The fill is scaled and the thumb slid to the value, by transform, so that
+ * following a drag costs a frame nothing. While held it follows at once and
+ * shows its value above the thumb; let go, it glides to what the device
+ * reports.
  * --------------------------------------------------------------- */
 export function Range({
   label,
@@ -367,10 +395,7 @@ export function Range({
   /**
    * Fire `onChange` on every intermediate value instead of on release.
    *
-   * Off by default. These sliders are bound to hardware commands, and the
-   * upstream behaviour issued one command per input event — dragging the
-   * volume slider across its range produced a burst of IPC calls and a wall
-   * of log entries, each racing the others' state read-back. The slider now
+   * Off by default. These sliders are bound to hardware commands: the slider
    * tracks the drag locally and commits once, when the user lets go.
    */
   continuous?: boolean;
@@ -402,40 +427,25 @@ export function Range({
     onChange(v);
   };
 
-  const pct = ((shown - min) / (max - min)) * 100;
+  const fraction = Math.min(1, Math.max(0, (shown - min) / (max - min)));
+  const valueText = dragging ? `${draft}${suffix ?? ""}` : (displayValue ?? `${value}${suffix ?? ""}`);
   return (
-    <div className={cn("w-full", disabled && "opacity-50")}>
+    <div className={cn("range w-full", disabled && "opacity-50")} data-dragging={dragging || undefined}>
       {label && (
         <div className="mb-2 flex items-center justify-between">
           <span className="text-sm text-foreground">{label}</span>
-          <span className="text-sm tabular-nums text-muted-foreground">
-            {dragging ? `${draft}${suffix ?? ""}` : (displayValue ?? `${value}${suffix ?? ""}`)}
-          </span>
+          <span className="text-sm tabular-nums text-muted-foreground">{valueText}</span>
         </div>
       )}
       <div className="flex items-center gap-3">
         {leftLabel && <span className="w-8 text-right text-xs tabular-nums text-muted-foreground">{leftLabel}</span>}
-        <div className="relative flex-1">
-          <div className="h-1.5 w-full rounded-full bg-surface-2" />
-          {/* `initial={false}`: a slider appears showing its value. It does
-              not sweep up to it from zero, which reads as the value changing. */}
-          <motion.div
-            className="absolute top-1/2 h-1.5 -translate-y-1/2 rounded-full bg-primary"
-            initial={false}
-            animate={{ width: `${pct}%` }}
-            transition={{ type: "spring", stiffness: 320, damping: 30 }}
-          />
-          {/* The halo follows the thumb with a spring, and breathes by
-              itself in CSS: a pulse that never ends is not something to
-              drive from script on every frame, for every slider on screen. */}
-          <motion.div
-            className="pointer-events-none absolute top-1/2 size-4 -translate-x-1/2 -translate-y-1/2"
-            initial={false}
-            animate={{ left: `${pct}%` }}
-            transition={{ type: "spring", stiffness: 320, damping: 30 }}
-          >
-            <span className="thumb-halo block size-full rounded-full bg-primary/25" />
-          </motion.div>
+        <div className="range-track relative h-5 min-w-0 flex-1">
+          <div className="absolute inset-x-0 top-1/2 h-1.5 -translate-y-1/2 overflow-hidden rounded-full bg-surface-2 ring-1 ring-inset ring-border">
+            <div
+              className="range-fill h-full w-full rounded-full bg-primary"
+              style={{ transform: `scaleX(${fraction})` }}
+            />
+          </div>
           <input
             type="range"
             aria-label={label}
@@ -459,10 +469,14 @@ export function Range({
             onTouchEnd={(e) => !continuous && commit(Number((e.target as HTMLInputElement).value))}
             onKeyUp={(e) => !continuous && commit(Number((e.target as HTMLInputElement).value))}
             onBlur={(e) => !continuous && dragging && commit(Number(e.target.value))}
-            className="absolute inset-0 top-1/2 h-4 w-full -translate-y-1/2 cursor-pointer touch-none appearance-none bg-transparent outline-none disabled:cursor-not-allowed
-              [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:size-4 [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:border-2 [&::-webkit-slider-thumb]:border-primary [&::-webkit-slider-thumb]:bg-card [&::-webkit-slider-thumb]:shadow-[var(--shadow-sm)] [&::-webkit-slider-thumb]:transition-transform [&::-webkit-slider-thumb]:hover:scale-110
-              [&::-moz-range-thumb]:size-4 [&::-moz-range-thumb]:rounded-full [&::-moz-range-thumb]:border-2 [&::-moz-range-thumb]:border-primary [&::-moz-range-thumb]:bg-card"
+            className="absolute inset-0 z-10 h-full w-full cursor-pointer touch-none appearance-none bg-transparent opacity-0 outline-none disabled:cursor-not-allowed
+              [&::-webkit-slider-thumb]:size-5 [&::-webkit-slider-thumb]:appearance-none [&::-moz-range-thumb]:size-5"
           />
+          <div className="range-thumb-track" style={{ "--f": fraction } as React.CSSProperties}>
+            <span className="range-halo" />
+            <span className="range-thumb" />
+            <span aria-hidden className="range-bubble data-text" data-text={valueText} />
+          </div>
         </div>
         {rightLabel && <span className="w-8 text-xs tabular-nums text-muted-foreground">{rightLabel}</span>}
       </div>
@@ -471,7 +485,7 @@ export function Range({
 }
 
 /* ---------------------------------------------------------------
- * Toggle switch
+ * Toggle switch — the thumb springs across, and stretches when pressed
  * --------------------------------------------------------------- */
 export function Toggle({
   checked,
@@ -485,25 +499,19 @@ export function Toggle({
   label?: string;
 }) {
   return (
-    <motion.button
+    <button
       role="switch"
       aria-checked={checked}
       aria-label={label}
       disabled={disabled}
       onClick={() => onChange(!checked)}
-      whileTap={{ scale: 0.9 }}
       className={cn(
-        "relative inline-flex h-6 w-11 shrink-0 items-center rounded-full px-0.5 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring",
-        checked ? "justify-end bg-primary" : "justify-start bg-switch-background",
-        disabled && "opacity-50 cursor-not-allowed",
+        "switch outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card",
+        disabled && "cursor-not-allowed opacity-50",
       )}
     >
-      <motion.span
-        layout
-        transition={{ type: "spring", stiffness: 700, damping: 30 }}
-        className="block size-5 rounded-full bg-white shadow"
-      />
-    </motion.button>
+      <span className="switch-thumb" />
+    </button>
   );
 }
 
@@ -515,6 +523,7 @@ export function Button({
   size = "md",
   loading,
   icon,
+  iconAnim = "tilt",
   className,
   children,
   ...props
@@ -523,32 +532,40 @@ export function Button({
   size?: "sm" | "md";
   loading?: boolean;
   icon?: ReactNode;
+  /** How the icon moves when the button is hovered. */
+  iconAnim?: "tilt" | "spin" | "nudge" | "rise";
 } & React.ButtonHTMLAttributes<HTMLButtonElement>) {
   const variants: Record<string, string> = {
-    primary: "bg-primary text-primary-foreground hover:brightness-110 active:brightness-95",
+    primary:
+      "bg-primary text-primary-foreground shadow-[inset_0_1px_0_rgba(255,255,255,0.18),0_1px_2px_rgba(0,0,0,0.25)] hover:bg-primary/90",
     secondary: "bg-secondary text-secondary-foreground hover:bg-accent",
     ghost: "text-muted-foreground hover:bg-accent hover:text-foreground",
-    danger: "bg-error text-white hover:brightness-110",
-    outline: "border border-border text-foreground hover:bg-accent",
+    danger: "bg-error text-white hover:bg-error/90",
+    outline: "border border-border bg-card/40 text-foreground hover:border-primary/30 hover:bg-accent",
   };
   return (
-    <motion.button
-      whileHover={{ scale: 1.04 }}
-      whileTap={{ scale: 0.95 }}
-      transition={{ type: "spring", stiffness: 500, damping: 25 }}
+    <button
       className={cn(
-        "inline-flex items-center justify-center gap-2 rounded-lg font-medium outline-none",
-        "focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 disabled:pointer-events-none",
+        "btn group inline-flex items-center justify-center gap-2 rounded-lg font-medium outline-none",
+        "focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50",
         size === "sm" ? "h-8 px-3 text-sm" : "h-9 px-4 text-sm",
         variants[variant],
         className,
       )}
       disabled={loading || props.disabled}
-      {...(props as any)}
+      {...props}
     >
-      {loading ? <Loader2 className="size-4 animate-spin" /> : icon}
+      {loading ? (
+        <Loader2 className="size-4 animate-spin" />
+      ) : (
+        icon && (
+          <span className="btn-ico" data-anim={iconAnim}>
+            {icon}
+          </span>
+        )
+      )}
       {children}
-    </motion.button>
+    </button>
   );
 }
 

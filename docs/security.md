@@ -161,9 +161,17 @@ The Android build keeps the same boundary in a different place.
 - **A caveat.** Tauri's Android runtime links an HTTP client for reaching a
   development server in development builds. So "no HTTP client among the
   dependencies", true of the desktop build, is not true of the Android one.
-- **Signing.** The build script signs with the Android debug key so the
-  result can be installed on the builder's own phone. That key is not a
-  secret and identifies nobody; a build for anyone else needs its own.
+- **No backups.** `android:allowBackup="false"`, and
+  `res/xml/data_extraction_rules.xml` excludes everything from cloud backup
+  and device-to-device transfer: the settings hold where the earbuds were
+  last seen and which headphones Void was used with (2026-12-06).
+- **Signing.** Release builds are signed with Void's own key (2026-12-06),
+  made once by `tools/create-release-key.ps1` and kept, with its password,
+  in `%USERPROFILE%\.void-signing\` — outside the project, readable by the
+  owner's account only, and in `.gitignore` besides. Its certificate is
+  `CN=Void, O=Personal`, SHA-256
+  `6d76c84ffb6cb23fe72e972c12634ff285dc35518ab0f62764e7d71c81fc2b7b`.
+  Without the key a build falls back to the Android debug key and says so.
 
 ## Logging
 

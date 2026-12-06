@@ -1,19 +1,12 @@
 @import 'tailwindcss';
-@import 'tw-animate-css';
 @import './styles/theme.css';
 
 /*
  * Fonts.
  *
- * The Figma export loaded Inter from Google Fonts. That is removed here for
- * two reasons: this application makes no network requests by design, and the
- * Content-Security-Policy in index.html and tauri.conf.json forbids external
- * origins, so the request would be blocked and the font would silently fall
- * back anyway.
- *
- * On Windows the stack below resolves to Segoe UI Variable, which is the
- * native system font and the right choice for a desktop utility. If Inter is
- * installed locally it is still preferred, matching the original design.
+ * No web font is loaded: this application makes no network requests, and
+ * the Content-Security-Policy forbids external origins. On Windows the stack
+ * resolves to Segoe UI Variable; Inter is preferred where it is installed.
  */
 @theme {
   --font-sans:
@@ -35,6 +28,7 @@
     /* A desktop utility should not feel like a web page. */
     user-select: none;
     overflow: hidden;
+    -webkit-tap-highlight-color: transparent;
   }
 
   /* Text the user may genuinely want to copy (device ids, diagnostics). */
@@ -44,14 +38,18 @@
     user-select: text;
   }
 
+  ::selection {
+    background: color-mix(in oklch, var(--primary) 30%, transparent);
+  }
+
   ::-webkit-scrollbar {
     width: 10px;
     height: 10px;
   }
   ::-webkit-scrollbar-thumb {
-    background: color-mix(in oklch, var(--muted-foreground) 35%, transparent);
+    background: color-mix(in oklch, var(--muted-foreground) 30%, transparent);
     border-radius: 999px;
-    border: 2px solid transparent;
+    border: 3px solid transparent;
     background-clip: content-box;
   }
   ::-webkit-scrollbar-thumb:hover {
@@ -63,83 +61,548 @@
   }
 }
 
-/*
- * The headphone visual (components/DeviceVisual.tsx).
+/* ======================================================================
+ * Arrivals fill backwards only: they hold their first frame while they wait
+ * their turn, and when they finish they let go. One that held its last
+ * frame would keep its element on a graphics layer of its own for as long
+ * as it stayed on screen — every panel, row and badge a texture in memory.
  *
- * Each of these only moves or fades a layer. Nothing is redrawn while they
- * run, so the browser's compositor carries them on its own, at full rate,
- * whatever the page's script is busy with — which is what keeps the visual
- * from stuttering each time the device is re-read. Durations are set on the
- * elements, since the layers turn at different speeds.
- */
-@keyframes dv-spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-@keyframes dv-spin-back {
-  to {
-    transform: rotate(-360deg);
-  }
-}
-@keyframes dv-breathe {
-  0%,
-  100% {
-    opacity: 0.45;
-    transform: scale(0.9);
-  }
-  50% {
-    opacity: 0.85;
-    transform: scale(1.08);
-  }
-}
-@keyframes dv-ripple {
+ * The rule for everything that moves here: it moves a layer — position,
+ * scale, rotation — or fades one. Nothing animates a size, a colour across
+ * a large area, a shadow, a blur or a filter. Those are redrawn on every
+ * frame; these the browser's compositor carries by itself, at full rate,
+ * whatever the page's script is doing. That is what keeps the application
+ * smooth on a phone as on a computer.
+ * ====================================================================== */
+
+/* ---------------------------------------------------------------- arrival */
+
+/* A screen arriving. Its resting state is its ordinary one. */
+@keyframes page-enter {
   from {
-    opacity: 0.7;
-    transform: scale(0.78);
-  }
-  to {
     opacity: 0;
-    transform: scale(1.35);
+    transform: translate3d(0, 8px, 0);
   }
 }
-@keyframes dv-float {
-  0%,
-  100% {
-    transform: translate3d(0, -8px, 0) rotate(-2deg);
-  }
-  50% {
-    transform: translate3d(0, 8px, 0) rotate(2deg);
+.page-enter {
+  animation: page-enter 0.28s var(--ease-out);
+}
+
+/* A panel arriving. */
+@keyframes panel-enter {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 14px, 0) scale(0.985);
   }
 }
-@keyframes dv-pulse {
-  0%,
-  100% {
-    opacity: 0.85;
+.panel-enter {
+  animation: panel-enter 0.42s var(--ease-out) backwards;
+}
+
+/* Text drawn from an attribute: shown, but not repeated in the page's text
+   (a value bubble that says again what a label beside it says). */
+.data-text::after {
+  content: attr(data-text);
+}
+
+/* Children of a `.stagger` arrive one after another. */
+.stagger > :nth-child(1) { animation-delay: 0ms; }
+.stagger > :nth-child(2) { animation-delay: 55ms; }
+.stagger > :nth-child(3) { animation-delay: 110ms; }
+.stagger > :nth-child(4) { animation-delay: 165ms; }
+.stagger > :nth-child(5) { animation-delay: 220ms; }
+.stagger > :nth-child(6) { animation-delay: 275ms; }
+.stagger > :nth-child(7) { animation-delay: 330ms; }
+.stagger > :nth-child(n + 8) { animation-delay: 385ms; }
+
+@keyframes fade-up {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0);
+  }
+}
+.fade-up {
+  animation: fade-up 0.32s var(--ease-out) backwards;
+}
+
+/* Every child of a `.rise-children` rises into place (with `.stagger`, in turn). */
+.rise-children > * {
+  animation: fade-up 0.36s var(--ease-out) backwards;
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+.fade-in {
+  animation: fade-in 0.35s ease-out backwards;
+}
+
+/* Something small appearing: a badge, a check, a count. */
+@keyframes pop-in {
+  from {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+}
+.pop-in {
+  animation: pop-in 0.34s var(--ease-spring) backwards;
+}
+
+/* A little bounce when something becomes the chosen one. */
+@keyframes pop {
+  0% {
     transform: scale(1);
   }
-  50% {
-    opacity: 1;
-    transform: scale(1.5);
+  40% {
+    transform: scale(1.22);
   }
-}
-@keyframes dv-shadow {
-  0%,
   100% {
-    opacity: 0.42;
-    transform: scaleX(1);
-  }
-  50% {
-    opacity: 0.24;
-    transform: scaleX(0.8);
+    transform: scale(1);
   }
 }
 
-/*
- * Small pulses that never end — the connection dot, a low battery, the halo
- * on a slider. In CSS for the same reason as the visual above: so that
- * nothing has to run in script while they do.
- */
+@keyframes spin-in {
+  from {
+    opacity: 0;
+    transform: rotate(-120deg) scale(0.6);
+  }
+}
+.spin-in {
+  animation: spin-in 0.42s var(--ease-spring) backwards;
+}
+
+/* The headphone visual arriving inside its panel. */
+@keyframes dv-enter {
+  from {
+    opacity: 0;
+    transform: scale(0.9);
+  }
+}
+.dv-enter {
+  animation: dv-enter 0.6s var(--ease-out) backwards;
+}
+
+/* ---------------------------------------------------------------- panels */
+
+/* A panel lifts a little under the pointer. Its larger shadow is drawn once
+   on a layer behind it and faded in, rather than the shadow itself being
+   animated. A hairline of light along its top edge, as on the icon's
+   facets. */
+.panel {
+  position: relative;
+  isolation: isolate;
+  transition:
+    transform 0.32s var(--ease-out),
+    border-color 0.25s ease;
+}
+.panel::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  box-shadow: var(--shadow-lg);
+  opacity: 0;
+  transition: opacity 0.32s var(--ease-out);
+  pointer-events: none;
+}
+.panel::before {
+  content: '';
+  position: absolute;
+  left: 12%;
+  right: 12%;
+  top: -1px;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, var(--edge-light), transparent);
+  pointer-events: none;
+}
+@media (hover: hover) and (pointer: fine) {
+  .panel:hover {
+    transform: translate3d(0, -2px, 0);
+    border-color: color-mix(in oklch, var(--primary) 18%, var(--border));
+  }
+  .panel:hover::after {
+    opacity: 1;
+  }
+}
+
+/* A card that can be pressed: lifts under the pointer, gives under a press. */
+.tile {
+  transition:
+    transform 0.25s var(--ease-out),
+    border-color 0.2s ease,
+    background-color 0.2s ease;
+}
+@media (hover: hover) and (pointer: fine) {
+  .tile:hover:not(:disabled) {
+    transform: translate3d(0, -3px, 0);
+  }
+}
+.tile:active:not(:disabled) {
+  transform: scale(0.97);
+  transition-duration: 0.1s;
+}
+
+/* ---------------------------------------------------------------- buttons */
+
+.press-soft {
+  transition: transform 0.16s var(--ease-out);
+}
+.press-soft:active:not(:disabled) {
+  transform: scale(0.98);
+  transition-duration: 0.08s;
+}
+
+.press {
+  transition: transform 0.16s var(--ease-out);
+}
+.press:active:not(:disabled) {
+  transform: scale(0.94);
+  transition-duration: 0.08s;
+}
+
+.btn {
+  transition:
+    transform 0.18s var(--ease-out),
+    background-color 0.2s ease,
+    color 0.2s ease,
+    border-color 0.2s ease,
+    opacity 0.2s ease;
+}
+@media (hover: hover) and (pointer: fine) {
+  .btn:hover:not(:disabled) {
+    transform: translate3d(0, -1px, 0);
+  }
+}
+.btn:active:not(:disabled) {
+  transform: scale(0.96);
+  transition-duration: 0.08s;
+}
+
+/* A button's icon has a small movement of its own on hover. */
+.btn-ico {
+  display: inline-flex;
+  transition: transform 0.35s var(--ease-spring);
+}
+@media (hover: hover) and (pointer: fine) {
+  .btn:hover .btn-ico[data-anim='tilt'] {
+    transform: rotate(-10deg) scale(1.1);
+  }
+  .btn:hover .btn-ico[data-anim='spin'] {
+    transform: rotate(180deg);
+  }
+  .btn:hover .btn-ico[data-anim='nudge'] {
+    transform: translateX(2px);
+  }
+  .btn:hover .btn-ico[data-anim='rise'] {
+    transform: translateY(-2px);
+  }
+}
+
+/* A chevron that slides toward where it leads. */
+.chev {
+  transition: transform 0.3s var(--ease-spring);
+}
+@media (hover: hover) and (pointer: fine) {
+  .group:hover .chev {
+    transform: translateX(3px);
+  }
+}
+
+/* ---------------------------------------------------------------- navigation */
+
+.nav-ico {
+  display: inline-flex;
+  transition: transform 0.3s var(--ease-spring);
+}
+@media (hover: hover) and (pointer: fine) {
+  .nav-item:hover .nav-ico {
+    transform: translateX(2px) scale(1.06);
+  }
+}
+.nav-item[aria-current='page'] .nav-ico {
+  animation: pop 0.42s var(--ease-spring);
+}
+
+/* The bottom bar on a phone: the chosen icon rises a little. */
+.tab-ico {
+  display: inline-flex;
+  transition: transform 0.3s var(--ease-spring);
+}
+.tab-item[aria-current='page'] .tab-ico {
+  transform: translateY(-2px);
+}
+.tab-item:active .tab-ico {
+  transform: scale(0.88);
+  transition-duration: 0.08s;
+}
+
+/* A segmented choice: the chosen option's icon bounces once. */
+.seg-ico {
+  display: inline-flex;
+}
+[aria-selected='true'] > span > .seg-ico {
+  animation: pop 0.42s var(--ease-spring);
+}
+
+/* The wolf, on hover, tips its head back — a howl. */
+@keyframes howl {
+  0% {
+    transform: rotate(0);
+  }
+  35% {
+    transform: rotate(-9deg) translateY(-1px);
+  }
+  65% {
+    transform: rotate(-6deg) translateY(-1px);
+  }
+  100% {
+    transform: rotate(0);
+  }
+}
+.wolf {
+  transform-origin: 40% 80%;
+}
+@media (hover: hover) and (pointer: fine) {
+  .wolf-tile:hover .wolf {
+    animation: howl 0.9s var(--ease-out);
+  }
+}
+.wolf-tile:active .wolf {
+  animation: howl 0.9s var(--ease-out);
+}
+
+/* A highlight that slides to the chosen item (components/motion.ts). It is
+   placed at once the first time, and glides after that. */
+.slide-indicator {
+  position: absolute;
+  left: 0;
+  top: 0;
+  pointer-events: none;
+}
+.slide-indicator[data-ready] {
+  transition:
+    transform 0.42s cubic-bezier(0.3, 1.25, 0.5, 1),
+    width 0.42s cubic-bezier(0.3, 1.25, 0.5, 1),
+    height 0.42s cubic-bezier(0.3, 1.25, 0.5, 1),
+    opacity 0.2s ease;
+}
+
+/* A menu or a dialog opening, and closing. */
+@keyframes menu-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, -6px, 0) scale(0.97);
+  }
+}
+@keyframes menu-out {
+  to {
+    opacity: 0;
+    transform: translate3d(0, -6px, 0) scale(0.97);
+  }
+}
+.menu-in {
+  transform-origin: top right;
+  animation: menu-in 0.22s var(--ease-spring) backwards;
+}
+.menu-out {
+  transform-origin: top right;
+  animation: menu-out 0.16s ease-in both;
+}
+@keyframes dialog-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0) scale(0.94);
+  }
+}
+@keyframes dialog-out {
+  to {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0) scale(0.96);
+  }
+}
+.dialog-in {
+  animation: dialog-in 0.3s var(--ease-spring) backwards;
+}
+.dialog-out {
+  animation: dialog-out 0.16s ease-in both;
+}
+@keyframes fade-out {
+  to {
+    opacity: 0;
+  }
+}
+.fade-out {
+  animation: fade-out 0.16s ease-in both;
+}
+
+/* ---------------------------------------------------------------- switch */
+
+.switch {
+  position: relative;
+  display: inline-flex;
+  flex-shrink: 0;
+  width: 44px;
+  height: 24px;
+  border-radius: 999px;
+  background: var(--switch-background);
+  transition: background-color 0.25s ease;
+}
+.switch[aria-checked='true'] {
+  background: var(--primary);
+}
+.switch-thumb {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  background: var(--switch-thumb);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.28);
+  transform-origin: left center;
+  transition:
+    transform 0.34s var(--ease-spring),
+    background-color 0.25s ease;
+}
+.switch[aria-checked='true'] .switch-thumb {
+  transform: translateX(20px);
+  transform-origin: right center;
+  background: var(--primary-foreground);
+}
+/* Pressed, the thumb stretches toward where it is going. */
+.switch:active:not(:disabled) .switch-thumb {
+  transform: scaleX(1.2);
+  transition-duration: 0.12s;
+}
+.switch[aria-checked='true']:active:not(:disabled) .switch-thumb {
+  transform: translateX(20px) scaleX(1.2);
+}
+
+/* ---------------------------------------------------------------- slider */
+
+/* The fill and the thumb follow the value by transform: the fill is scaled,
+   and the thumb slid by its fraction of the track's width (`--f` of `cqw`,
+   the track being a container). The thumb's carrier has no width of its
+   own, so moving it never widens the page. While a finger or the pointer is
+   on it they follow at once; otherwise they glide to what the device
+   reports. */
+.range-track {
+  container-type: inline-size;
+}
+.range-fill {
+  transform-origin: left center;
+  transition: transform 0.32s var(--ease-out);
+}
+.range-thumb-track {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 0;
+  pointer-events: none;
+  transform: translateX(calc(var(--f, 0) * 100cqw));
+  transition: transform 0.32s var(--ease-out);
+}
+.range[data-dragging] .range-fill,
+.range[data-dragging] .range-thumb-track {
+  transition: none;
+}
+.range-thumb {
+  position: absolute;
+  left: 0;
+  top: 50%;
+  width: 16px;
+  height: 16px;
+  margin: -8px 0 0 -8px;
+  border-radius: 999px;
+  background: var(--card);
+  border: 2px solid var(--primary);
+  box-shadow: var(--shadow-sm);
+  transition: transform 0.25s var(--ease-spring);
+}
+.range-halo {
+  position: absolute;
+  left: 0;
+  top: 50%;
+  width: 16px;
+  height: 16px;
+  margin: -8px 0 0 -8px;
+  border-radius: 999px;
+  background: var(--primary);
+  opacity: 0;
+  transform: scale(0.6);
+  transition:
+    transform 0.3s var(--ease-out),
+    opacity 0.3s ease;
+}
+@media (hover: hover) and (pointer: fine) {
+  .range:hover .range-thumb {
+    transform: scale(1.12);
+  }
+}
+.range[data-dragging] .range-thumb {
+  transform: scale(1.22);
+}
+.range[data-dragging] .range-halo {
+  opacity: 0.18;
+  transform: scale(2.1);
+}
+.range input:focus-visible ~ .range-thumb-track .range-thumb {
+  box-shadow: 0 0 0 4px color-mix(in oklch, var(--ring) 35%, transparent);
+}
+/* The value, above the thumb, while it is being dragged. */
+.range-bubble {
+  position: absolute;
+  left: 0;
+  bottom: 18px;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: var(--primary);
+  color: var(--primary-foreground);
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  opacity: 0;
+  transform: translate(-50%, 4px) scale(0.8);
+  transform-origin: bottom center;
+  transition:
+    transform 0.22s var(--ease-spring),
+    opacity 0.16s ease;
+}
+.range[data-dragging] .range-bubble {
+  opacity: 1;
+  transform: translate(-50%, 0) scale(1);
+}
+
+/* ---------------------------------------------------------------- status */
+
+/* A dot that pings once when it arrives — a connection made. */
+@keyframes ping-once {
+  from {
+    opacity: 0.55;
+    transform: scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: scale(3.2);
+  }
+}
+.ping-once::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 999px;
+  background: currentColor;
+  opacity: 0;
+  animation: ping-once 0.9s var(--ease-out) backwards;
+}
+
+/* Small pulses that never end, for states that are themselves in motion:
+   connecting, a battery charging or low. Nothing at rest pulses. */
 @keyframes pulse-grow {
   0%,
   100% {
@@ -158,17 +621,6 @@
     opacity: 0.4;
   }
 }
-@keyframes thumb-halo {
-  0%,
-  100% {
-    opacity: 0.5;
-    transform: scale(1);
-  }
-  50% {
-    opacity: 0;
-    transform: scale(1.6);
-  }
-}
 .pulse-grow {
   animation: pulse-grow 1.8s ease-in-out infinite;
 }
@@ -179,8 +631,103 @@
 .pulse-fade {
   animation: pulse-fade 1.6s ease-in-out infinite;
 }
-.thumb-halo {
-  animation: thumb-halo 2s ease-in-out infinite;
+
+/* A battery's level: the fill is scaled to it. */
+.battery-fill {
+  transform-origin: left center;
+  transition: transform 0.8s var(--ease-out);
+}
+
+/* A row of the timeline arriving, and its line drawing down to the next. */
+@keyframes grow-down {
+  from {
+    transform: scaleY(0);
+  }
+}
+.grow-down {
+  transform-origin: top;
+  animation: grow-down 0.5s var(--ease-out) backwards;
+}
+
+/* Text that is loading. */
+@keyframes shimmer {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(100%);
+  }
+}
+.shimmer {
+  position: relative;
+  overflow: hidden;
+}
+.shimmer::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent, color-mix(in oklch, var(--foreground) 7%, transparent), transparent);
+  animation: shimmer 1.4s ease-in-out infinite;
+}
+
+/* An icon at rest in an empty or waiting state: it drifts a little. */
+@keyframes float-soft {
+  0%,
+  100% {
+    transform: translate3d(0, -3px, 0);
+  }
+  50% {
+    transform: translate3d(0, 3px, 0);
+  }
+}
+.float-soft {
+  animation: float-soft 4.5s ease-in-out infinite;
+}
+
+/* Searching: rings going out from the middle, and a sweep going round. */
+@keyframes radar-ring {
+  from {
+    opacity: 0.55;
+    transform: scale(0.45);
+  }
+  to {
+    opacity: 0;
+    transform: scale(1.25);
+  }
+}
+.radar-ring {
+  animation: radar-ring 2.4s var(--ease-out) infinite;
+}
+.radar-ring-2 {
+  animation-delay: -1.2s;
+}
+
+/* A drawn line appearing, as a pen would draw it. */
+@keyframes draw {
+  from {
+    stroke-dashoffset: var(--len, 300);
+  }
+}
+.draw {
+  stroke-dasharray: var(--len, 300);
+  animation: draw 1.1s var(--ease-out) backwards;
+}
+
+/* ---------------------------------------------------------------- theme */
+
+/* Switching between day and night: for a moment, the surfaces fade from one
+   to the other. Only then — a transition on everything, always, would be a
+   cost paid on every change on every frame. */
+html.theme-fade,
+html.theme-fade *,
+html.theme-fade *::before,
+html.theme-fade *::after {
+  transition:
+    background-color 0.32s ease,
+    border-color 0.32s ease,
+    color 0.32s ease,
+    fill 0.32s ease,
+    stroke 0.32s ease !important;
 }
 
 /* The desktop widget's window is see-through; only its card is drawn. */
@@ -190,77 +737,70 @@ html.widget #root {
   background: transparent;
 }
 
-/* A screen arriving. Its resting state is its ordinary one, so if the
-   animation never ran at all the screen would simply be there. */
-@keyframes page-enter {
-  from {
-    opacity: 0;
-    transform: translate3d(0, 6px, 0);
+/* ======================================================================
+ * The headphone visual (components/DeviceVisual.tsx). Every layer is drawn
+ * once and then only turned, slid, scaled or faded.
+ * ====================================================================== */
+@keyframes dv-spin {
+  to {
+    transform: rotate(360deg);
   }
 }
-.page-enter {
-  animation: page-enter 0.18s ease-out;
-}
-
-/* A panel arriving, and the headphone visual arriving inside one. */
-@keyframes panel-enter {
-  from {
-    opacity: 0;
-    transform: translate3d(0, 18px, 0) scale(0.98);
+@keyframes dv-spin-back {
+  to {
+    transform: rotate(-360deg);
   }
 }
-.panel-enter {
-  animation: panel-enter 0.32s cubic-bezier(0.22, 1, 0.36, 1);
-}
-@keyframes dv-enter {
-  from {
-    opacity: 0;
+@keyframes dv-breathe {
+  0%,
+  100% {
+    opacity: 0.4;
     transform: scale(0.92);
   }
+  50% {
+    opacity: 0.8;
+    transform: scale(1.06);
+  }
 }
-.dv-enter {
-  animation: dv-enter 0.5s ease-out;
+@keyframes dv-ripple {
+  from {
+    opacity: 0.6;
+    transform: scale(0.8);
+  }
+  to {
+    opacity: 0;
+    transform: scale(1.32);
+  }
 }
-
-/* The two glows behind every page, drifting slowly. */
-@keyframes ambient-a {
+@keyframes dv-float {
   0%,
   100% {
-    transform: translate3d(0, 0, 0) scale(1);
+    transform: translate3d(0, -7px, 0) rotate(-1.5deg);
   }
   50% {
-    transform: translate3d(120px, 80px, 0) scale(1.2);
+    transform: translate3d(0, 7px, 0) rotate(1.5deg);
   }
 }
-@keyframes ambient-b {
+@keyframes dv-pulse {
   0%,
   100% {
-    transform: translate3d(0, 0, 0) scale(1.1);
+    opacity: 0.85;
+    transform: scale(1);
   }
   50% {
-    transform: translate3d(-100px, -60px, 0) scale(1);
+    opacity: 1;
+    transform: scale(1.45);
   }
 }
-.ambient-glow {
-  will-change: transform;
-  backface-visibility: hidden;
-}
-.ambient-glow-a {
-  animation: ambient-a 22s ease-in-out infinite;
-}
-.ambient-glow-b {
-  animation: ambient-b 26s ease-in-out infinite;
-}
-/* On a phone they stay where they are. To drift, each needs a layer of its
-   own, and at a phone's pixel density two layers this size are tens of
-   megabytes of graphics memory, drawn under everything on every frame, for
-   a movement too slow and too faint to be missed. Left still, they are just
-   part of the background. */
-@media (max-width: 767px) {
-  .ambient-glow {
-    animation: none;
-    will-change: auto;
-    backface-visibility: visible;
+@keyframes dv-shadow {
+  0%,
+  100% {
+    opacity: 0.42;
+    transform: scaleX(1);
+  }
+  50% {
+    opacity: 0.24;
+    transform: scaleX(0.8);
   }
 }
 
@@ -273,7 +813,7 @@ html.widget #root {
   animation: dv-spin 10s linear infinite;
 }
 .dv-spin-back {
-  animation: dv-spin-back 40s linear infinite;
+  animation: dv-spin-back 60s linear infinite;
 }
 .dv-breathe {
   animation: dv-breathe 6s ease-in-out infinite;
@@ -291,18 +831,25 @@ html.widget #root {
   animation: dv-shadow 7s ease-in-out infinite;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
+/* Out of sight, it is still. */
+.dv[data-offscreen] *,
+.dv[data-offscreen] {
+  animation-play-state: paused !important;
+}
+
+/* On a phone the visual keeps its light and its float, and drops the
+   ripples and the turning dial: each is a layer of its own, at a phone's
+   pixel density several megabytes each, moving under everything on every
+   frame for a detail too small there to be missed. */
+@media (max-width: 767px) {
+  .dv-desktop {
+    display: none;
   }
 }
 
-/* Now playing: three bars that move while something plays. Transform only,
-   so they run on the compositor and cost nothing else. */
+/* ======================================================================
+ * Now playing
+ * ====================================================================== */
 .np-bars > span {
   width: 2px;
   height: 100%;
@@ -332,12 +879,6 @@ html.widget #root {
     transform: scaleY(1);
   }
 }
-@media (prefers-reduced-motion: reduce) {
-  .np-bars-on > span {
-    animation: none;
-    transform: scaleY(0.7);
-  }
-}
 
 /* A new track's details: fade and rise into place. */
 .np-enter {
@@ -349,14 +890,9 @@ html.widget #root {
     transform: translateY(6px);
   }
 }
-@media (prefers-reduced-motion: reduce) {
-  .np-enter {
-    animation: none;
-  }
-}
 
 /* The now-playing card for another device: a soft light that drifts while
-   it plays. Transform only; still when motion is reduced. */
+   it plays. */
 .np-glow {
   transition: opacity 0.6s ease;
   opacity: 0.55;
@@ -373,8 +909,22 @@ html.widget #root {
     transform: translate3d(140px, -24px, 0) scale(1.15);
   }
 }
+
+/* ======================================================================
+ * Less motion, when the system asks for it: everything arrives at once and
+ * nothing loops.
+ * ====================================================================== */
 @media (prefers-reduced-motion: reduce) {
-  .np-glow-on {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    animation-delay: 0ms !important;
+    transition-duration: 0.01ms !important;
+  }
+  .np-bars-on > span {
     animation: none;
+    transform: scaleY(0.7);
   }
 }

@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
-import { AnimatePresence, motion } from "motion/react";
 import {
   Cable,
   Headphones,
@@ -222,24 +221,23 @@ function IconButton({
 }) {
   const t = TONES[tone];
   return (
-    <motion.button
+    <button
       type="button"
       aria-label={label}
       title={label}
       aria-pressed={active}
       disabled={disabled}
       onClick={onClick}
-      whileTap={disabled ? undefined : { scale: 0.88 }}
       className={cn(
-        "relative inline-flex items-center justify-center rounded-full outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-35",
+        "press relative inline-flex items-center justify-center rounded-full outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-35",
         size === "sm" ? "size-8" : "size-9",
         active ? t.fg : t.muted,
         !disabled && t.hover,
       )}
     >
       {children}
-      {active && <span className={cn("absolute bottom-0.5 size-1 rounded-full", t.fill)} />}
-    </motion.button>
+      {active && <span className={cn("pop-in absolute bottom-0.5 size-1 rounded-full", t.fill)} />}
+    </button>
   );
 }
 
@@ -259,38 +257,27 @@ function PlayPauseButton({
   const filled = tone === "art" ? "bg-white text-black" : "bg-foreground text-background";
   const icon = size === "sm" ? "size-3.5" : "size-[18px]";
   return (
-    <motion.button
+    <button
       type="button"
       aria-label={playing ? "Pause" : "Play"}
       title={playing ? "Pause" : "Play"}
       disabled={disabled}
       onClick={onClick}
-      whileHover={disabled ? undefined : { scale: 1.06 }}
-      whileTap={disabled ? undefined : { scale: 0.9 }}
-      transition={{ type: "spring", stiffness: 500, damping: 28 }}
       className={cn(
-        "inline-flex shrink-0 items-center justify-center rounded-full shadow-[0_2px_10px_rgba(0,0,0,0.3)] outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40",
+        "btn inline-flex shrink-0 items-center justify-center rounded-full shadow-[0_2px_10px_rgba(0,0,0,0.3)] outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40",
         size === "sm" ? "size-8" : "size-11",
         filled,
       )}
     >
-      <AnimatePresence mode="popLayout" initial={false}>
-        <motion.span
-          key={playing ? "pause" : "play"}
-          initial={{ scale: 0.4, opacity: 0, rotate: -30 }}
-          animate={{ scale: 1, opacity: 1, rotate: 0 }}
-          exit={{ scale: 0.4, opacity: 0, rotate: 30 }}
-          transition={{ duration: 0.16, ease: "easeOut" }}
-          className="inline-flex"
-        >
-          {playing ? (
-            <Pause className={icon} fill="currentColor" strokeWidth={0} />
-          ) : (
-            <Play className={cn(icon, "translate-x-px")} fill="currentColor" strokeWidth={0} />
-          )}
-        </motion.span>
-      </AnimatePresence>
-    </motion.button>
+      {/* The new icon turns in; keyed, so a change is a new one. */}
+      <span key={playing ? "pause" : "play"} className="spin-in inline-flex">
+        {playing ? (
+          <Pause className={icon} fill="currentColor" strokeWidth={0} />
+        ) : (
+          <Play className={cn(icon, "translate-x-px")} fill="currentColor" strokeWidth={0} />
+        )}
+      </span>
+    </button>
   );
 }
 
@@ -300,7 +287,7 @@ function Artwork({ np, className }: { np: NowPlaying; className: string }) {
       {np.artwork ? (
         <img src={np.artwork} alt="" className="size-full object-cover" draggable={false} />
       ) : (
-        <div className="flex size-full items-center justify-center bg-gradient-to-br from-primary/60 to-chart-4/60">
+        <div className="flex size-full items-center justify-center bg-gradient-to-br from-[var(--lp-2)] to-chart-4/70">
           <Music2 className="size-1/2 text-white/80" />
         </div>
       )}
@@ -319,6 +306,28 @@ function useOutputName(): string | null {
 }
 
 const trackKey = (np: NowPlaying) => `${np.app}|${np.title}|${np.artist}`;
+
+/**
+ * The backdrops on screen: the current one, and for a moment the one it is
+ * fading in over. A new track's backdrop fades in on top of the last, which
+ * is dropped once it is covered.
+ */
+function useCrossfade<T>(key: string, value: T): { key: string; value: T }[] {
+  const [layers, setLayers] = useState([{ key, value }]);
+  useEffect(() => {
+    setLayers((prev) =>
+      prev[prev.length - 1]?.key === key ? prev : [...prev.slice(-1), { key, value }],
+    );
+    const id = window.setTimeout(
+      () => setLayers((prev) => (prev.length > 1 ? prev.slice(-1) : prev)),
+      650,
+    );
+    return () => window.clearTimeout(id);
+    // `value` goes with `key`: a new value under the same key is the same backdrop.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key]);
+  return layers;
+}
 
 /**
  * What is playing on this computer, on the dashboard: the artwork, softly
@@ -354,8 +363,21 @@ export function NowPlayingCard({
     );
   }
 
+  return <NowPlayingSurface np={np} output={output} onControl={onControl} />;
+}
+
+function NowPlayingSurface({
+  np,
+  output,
+  onControl,
+}: {
+  np: NowPlaying;
+  output: string | null;
+  onControl: (action: MediaAction) => void;
+}) {
   const playing = np.state === "playing";
   const key = trackKey(np);
+  const backdrops = useCrossfade(np.artwork ?? key, np.artwork);
 
   return (
     <div
@@ -364,24 +386,21 @@ export function NowPlayingCard({
     >
       {/* The artwork as backdrop: a still, blurred layer that crossfades
           with the track. Nothing here animates its blur. */}
-      <AnimatePresence initial={false}>
-        <motion.div
-          key={np.artwork ?? key}
+      {backdrops.map((b, i) => (
+        <div
+          key={b.key}
           aria-hidden
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          transition={{ duration: 0.6 }}
-          className="absolute inset-0 -z-10"
+          className={cn("absolute inset-0 -z-10", i > 0 && "fade-in")}
+          style={i > 0 ? { animationDuration: "0.6s" } : undefined}
         >
-          {np.artwork ? (
-            <img src={np.artwork} alt="" className="absolute inset-[-25%] size-[150%] scale-110 object-cover blur-2xl saturate-150" />
+          {b.value ? (
+            <img src={b.value} alt="" className="absolute inset-[-25%] size-[150%] scale-110 object-cover blur-2xl saturate-150" />
           ) : (
-            <div className="absolute inset-0 bg-gradient-to-br from-primary/50 via-neutral-900 to-chart-4/40" />
+            <div className="absolute inset-0 bg-gradient-to-br from-[var(--lp-2)] via-neutral-950 to-chart-4/45" />
           )}
           <div className="absolute inset-0 bg-gradient-to-b from-black/55 via-black/45 to-black/70" />
-        </motion.div>
-      </AnimatePresence>
+        </div>
+      ))}
 
       <div className="p-5">
         <div className="flex items-center justify-between gap-3 text-[11px] font-medium uppercase tracking-[0.12em] text-white/60">
@@ -584,8 +603,13 @@ export function PlayingElsewhereCard({
       {/* No artwork to blur: a still gradient, and a soft light that drifts
           while it plays and rests when it does not. Transform only. */}
       <div aria-hidden className="absolute inset-0 -z-10">
-        <div className="absolute inset-0 bg-gradient-to-br from-primary/45 via-neutral-900 to-chart-4/35" />
-        <div className={cn("np-glow absolute -left-16 top-6 size-56 rounded-full bg-primary/35 blur-3xl", playing && "np-glow-on")} />
+        <div className="absolute inset-0 bg-gradient-to-br from-[var(--lp-2)] via-neutral-950 to-chart-4/40" />
+        {/* a gradient that is already soft: moving a blurred layer would
+            blur it again on every frame */}
+        <div
+          className={cn("np-glow absolute -left-24 -top-6 size-72 rounded-full", playing && "np-glow-on")}
+          style={{ background: "radial-gradient(circle, color-mix(in oklch, var(--chart-4) 55%, transparent) 0%, transparent 68%)" }}
+        />
         <div className="absolute inset-0 bg-gradient-to-b from-black/35 via-black/35 to-black/65" />
       </div>
 

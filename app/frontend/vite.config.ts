@@ -3,6 +3,13 @@ import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import path from 'node:path';
+import { readFileSync } from 'node:fs';
+
+// The application's version, from the one place it is set for the native
+// build (tauri.conf.json), so what Settings shows is what was installed.
+const appVersion: string = JSON.parse(
+  readFileSync(path.resolve(__dirname, '../src-tauri/tauri.conf.json'), 'utf8'),
+).version;
 
 // Tauri drives the dev server on a fixed port and expects a static build in
 // `dist/`. HMR must be reachable from the WebView2 host.
@@ -10,6 +17,10 @@ const host = process.env.TAURI_DEV_HOST;
 
 export default defineConfig({
   plugins: [react(), tailwindcss()],
+
+  define: {
+    __APP_VERSION__: JSON.stringify(appVersion),
+  },
 
   resolve: {
     alias: {

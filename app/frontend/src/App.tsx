@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { AppProvider, shownPages, useApp, type ConnectionState } from "./store";
 import { DeviceChooser } from "./components/DeviceChooser";
 import { type PageId } from "./pages";
@@ -6,12 +6,29 @@ import { BottomNav, Sidebar } from "./components/Sidebar";
 import { TopBar } from "./components/TopBar";
 import { SimulatedBanner } from "./components/SimulatedBanner";
 import { ConnectionScreen } from "./components/ConnectionScreens";
+import { Backdrop } from "./components/Backdrop";
 import { DashboardPage } from "./components/pages/DashboardPage";
-import { DevicePage } from "./components/pages/DevicePage";
-import { NoisePage } from "./components/pages/NoisePage";
-import { EqualizerPage } from "./components/pages/EqualizerPage";
-import { ProfilesPage } from "./components/pages/ProfilesPage";
-import { SettingsPage } from "./components/pages/SettingsPage";
+
+/*
+ * The dashboard is what opens, so it comes with the application. Every
+ * other page is loaded the first time it is opened, and kept: memory and
+ * start-up time are not spent on screens that may not be visited.
+ */
+const DevicePage = lazy(() =>
+  import("./components/pages/DevicePage").then((m) => ({ default: m.DevicePage })),
+);
+const NoisePage = lazy(() =>
+  import("./components/pages/NoisePage").then((m) => ({ default: m.NoisePage })),
+);
+const EqualizerPage = lazy(() =>
+  import("./components/pages/EqualizerPage").then((m) => ({ default: m.EqualizerPage })),
+);
+const ProfilesPage = lazy(() =>
+  import("./components/pages/ProfilesPage").then((m) => ({ default: m.ProfilesPage })),
+);
+const SettingsPage = lazy(() =>
+  import("./components/pages/SettingsPage").then((m) => ({ default: m.SettingsPage })),
+);
 
 /**
  * Whether `page` is shown as itself, rather than replaced by the connection
@@ -72,35 +89,15 @@ function Shell() {
 
   return (
     <div className="relative flex h-dvh w-full overflow-hidden bg-background text-foreground">
-      {/* Ambient drifting glows. Each is a gradient that already fades to
-          nothing, drifting as a layer: no blur filter. Blurring a layer a
-          third of the screen wide by more than a hundred pixels, on every
-          frame, behind every page, was the most expensive thing on screen —
-          and on a phone it showed, as stutter everywhere else. */}
-      <div
-        aria-hidden
-        className="ambient-glow ambient-glow-a pointer-events-none absolute -left-72 -top-72 size-[44rem] rounded-full"
-        style={{
-          background:
-            "radial-gradient(circle, color-mix(in oklch, var(--primary) 13%, transparent) 0%, color-mix(in oklch, var(--primary) 6%, transparent) 35%, transparent 68%)",
-        }}
-      />
-      <div
-        aria-hidden
-        className="ambient-glow ambient-glow-b pointer-events-none absolute -bottom-72 -right-40 size-[48rem] rounded-full"
-        style={{
-          background:
-            "radial-gradient(circle, color-mix(in oklch, var(--chart-4) 11%, transparent) 0%, color-mix(in oklch, var(--chart-4) 5%, transparent) 35%, transparent 68%)",
-        }}
-      />
+      <Backdrop />
       <Sidebar page={page} onNavigate={setPage} />
-      <div className="flex min-w-0 flex-1 flex-col">
+      <div className="relative flex min-w-0 flex-1 flex-col">
         <TopBar page={page} />
         {/* Keyed off the device source, not the connection state: a simulated
             device can be connected, disconnected or reconnecting, and the
             warning must be visible in all of those cases. */}
         {simulated && <SimulatedBanner />}
-        <main ref={main} className="flex-1 overflow-auto">
+        <main ref={main} className="flex-1 overflow-auto overscroll-contain">
           {/* A new screen is a new element, and fades in by a CSS animation
               that starts when it appears. It is not held back for the old
               screen to fade out first: that arrangement waited on script to
@@ -108,7 +105,9 @@ function Shell() {
               screen changed again in the meantime the new one could be left
               waiting at fully transparent — a blank page. */}
           <div key={screen} className="page-enter min-h-full p-4 md:p-8">
-            <Content page={page} onNavigate={setPage} />
+            <Suspense fallback={null}>
+              <Content page={page} onNavigate={setPage} />
+            </Suspense>
           </div>
         </main>
         <BottomNav page={page} onNavigate={setPage} />

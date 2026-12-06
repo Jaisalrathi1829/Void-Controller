@@ -1,5 +1,5 @@
 import { MapPin } from "lucide-react";
-import { Button, CapabilityBadge, Panel, SectionLabel, SegmentedControl, Toggle } from "./primitives";
+import { Button, Panel, SectionLabel, SegmentedControl, Toggle } from "./primitives";
 import { isShown, isUnavailable, useApp } from "../store";
 import { hostPlatform } from "@/services/ipc";
 
@@ -38,7 +38,6 @@ export function EarbudControlsPanel() {
         <section>
           <div className="flex items-center justify-between gap-3">
             <h3 className="text-base font-semibold">Touch controls</h3>
-            <CapabilityBadge cap={capabilities.touchControls} />
           </div>
           {shortcut ? (
             <>
@@ -151,7 +150,7 @@ export function FindMyBudsPanel() {
       </p>
 
       {on && (
-        <div className="mt-4 rounded-lg border border-border bg-surface-2/50 p-4" data-testid="last-seen">
+        <div className="fade-up mt-4 rounded-lg border border-border bg-surface-2/50 p-4" data-testid="last-seen">
           {lastSeen ? (
             <>
               <div className="text-sm">
@@ -169,6 +168,7 @@ export function FindMyBudsPanel() {
                       size="sm"
                       variant="outline"
                       className="mt-3"
+                      iconAnim="rise"
                       icon={<MapPin className="size-3.5" />}
                       onClick={openLastSeenMap}
                     >

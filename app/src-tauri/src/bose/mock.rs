@@ -273,6 +273,7 @@ impl BoseDevice for MockBoseDevice {
             wear: None,
             // The simulated headphones' three modes, under the names the
             // interface shows for them.
+            can_add_mode: false,
             noise_modes: connected.then(|| {
                 [
                     (0, "Quiet", NoiseControlMode::Quiet),
@@ -286,6 +287,7 @@ impl BoseDevice for MockBoseDevice {
                     preset: mode != NoiseControlMode::Custom,
                     adjustable: mode == NoiseControlMode::Custom,
                     active: mode == noise_mode,
+                    wind_block: None,
                 })
                 .collect()
             }),

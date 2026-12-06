@@ -1,7 +1,7 @@
 {
   "name": "bose-qc-control-center",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.1.2",
   "description": "A fully local Windows control center for Bose QuietComfort headphones. No cloud, no telemetry, no accounts.",
   "type": "module",
   "workspaces": [

@@ -105,6 +105,15 @@ beforeEach(() => {
   ipcMock.onVoiceStatus.mockResolvedValue(() => {});
 });
 
+describe('about', () => {
+  it('shows which version of Void this is', async () => {
+    ipcMock.getSettings.mockResolvedValue(settings());
+    await renderPage();
+    expect(screen.getByTestId('about')).toHaveTextContent(`Version ${__APP_VERSION__}`);
+    expect(__APP_VERSION__).toMatch(/^\d+\.\d+\.\d+$/);
+  });
+});
+
 describe('settings switches', () => {
   it('show what the native layer reports, not defaults of their own', async () => {
     ipcMock.getSettings.mockResolvedValue(
@@ -115,7 +124,6 @@ describe('settings switches', () => {
     expect(toggle('Minimize to tray')).toHaveAttribute('aria-checked', 'true');
     expect(toggle('Low battery')).toHaveAttribute('aria-checked', 'true');
     expect(toggle('Auto-connect')).toHaveAttribute('aria-checked', 'false');
-    expect(toggle('Auto reconnect')).toHaveAttribute('aria-checked', 'true');
     expect(toggle('Start minimized')).toHaveAttribute('aria-checked', 'false');
   });
 
@@ -128,7 +136,6 @@ describe('settings switches', () => {
       'Start minimized',
       'Minimize to tray',
       'Auto-connect',
-      'Auto reconnect',
       'Device connected',
       'Device disconnected',
       'Low battery',
@@ -142,7 +149,6 @@ describe('settings switches', () => {
     ['Start minimized', 'startMinimized', true],
     ['Minimize to tray', 'minimizeToTray', true],
     ['Auto-connect', 'autoConnect', false],
-    ['Auto reconnect', 'autoReconnect', false],
     ['Device connected', 'notifyConnected', true],
     ['Device disconnected', 'notifyDisconnected', true],
     ['Low battery', 'notifyLowBattery', true],
@@ -231,11 +237,14 @@ describe('settings switches', () => {
   });
 });
 
-describe('preferred device', () => {
-  it('shows the remembered name', async () => {
+describe('what is left out', () => {
+  // The theme is the top bar's button; the device section went with it.
+  it('has no appearance or device section', async () => {
     ipcMock.getSettings.mockResolvedValue(settings({ preferredDeviceName: 'Aurora' }));
     await renderPage();
-    expect(screen.getByTestId('preferred-device')).toHaveTextContent('Aurora');
+    expect(screen.queryByText('Appearance')).not.toBeInTheDocument();
+    expect(screen.queryByText('Preferred Device')).not.toBeInTheDocument();
+    expect(screen.queryByRole('switch', { name: 'Auto reconnect' })).not.toBeInTheDocument();
   });
 });
 

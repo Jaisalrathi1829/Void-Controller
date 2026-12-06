@@ -1,7 +1,5 @@
 import React from 'react';
 import ReactDOM from 'react-dom/client';
-import App from './App';
-import { WidgetApp } from './components/widget/WidgetApp';
 import { isWidgetWindow } from './services/ipc';
 import './styles.css';
 
@@ -13,6 +11,18 @@ if (!root) throw new Error('Root element not found');
 const widget = isWidgetWindow();
 if (widget) document.documentElement.classList.add('widget');
 
+// Each window loads only its own code: the widget is a small window kept
+// open for a long time, and need not hold the whole application in memory.
+const Root = React.lazy(() =>
+  widget
+    ? import('./components/widget/WidgetApp').then((m) => ({ default: m.WidgetApp }))
+    : import('./App'),
+);
+
 ReactDOM.createRoot(root).render(
-  <React.StrictMode>{widget ? <WidgetApp /> : <App />}</React.StrictMode>,
+  <React.StrictMode>
+    <React.Suspense fallback={null}>
+      <Root />
+    </React.Suspense>
+  </React.StrictMode>,
 );

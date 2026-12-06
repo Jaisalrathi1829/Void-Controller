@@ -15,7 +15,6 @@ import {
   BatteryIndicator,
   BatteryParts,
   Button,
-  CapabilityBadge,
   ConnectionBadge,
   Panel,
   SectionLabel,
@@ -35,7 +34,7 @@ import {
 
 function InfoRow({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <div className="flex items-center justify-between gap-3 border-b border-border py-3 last:border-0">
+    <div className="fade-up flex items-center justify-between gap-3 border-b border-border py-3 last:border-0">
       <span className="shrink-0 text-sm text-muted-foreground">{label}</span>
       <span className="min-w-0 break-words text-right text-sm">{children}</span>
     </div>
@@ -76,9 +75,9 @@ function DeviceNameRow() {
                 setEditing(true);
               }}
               aria-label="Rename headphones"
-              className="shrink-0 rounded-md p-1 text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+              className="press group shrink-0 rounded-md p-1 text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
             >
-              <Pencil className="size-3.5" />
+              <Pencil className="size-3.5 transition-transform duration-300 ease-[var(--ease-spring)] group-hover:-rotate-12" />
             </button>
           ) : (
             connection === "connected" &&
@@ -113,7 +112,7 @@ function DeviceNameRow() {
             if (e.key === "Enter") void save();
             if (e.key === "Escape") setEditing(false);
           }}
-          className="min-w-0 flex-1 rounded-md border border-border bg-background px-2.5 py-1.5 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="fade-in min-w-0 flex-1 rounded-md border border-border bg-background px-2.5 py-1.5 text-sm outline-none transition-[border-color] duration-200 focus:border-ring/60 focus-visible:ring-2 focus-visible:ring-ring/50"
         />
         <button
           onClick={() => void save()}
@@ -209,7 +208,6 @@ function MultiDevicePanel() {
       <div className="flex items-center justify-between gap-3">
         <h3 className="text-base font-semibold">Multi-device connection</h3>
         <div className="flex shrink-0 items-center gap-3">
-          <CapabilityBadge cap={capabilities.multipoint} />
           <Toggle
             label="Multi-device connection"
             checked={multipoint === true}
@@ -245,17 +243,17 @@ function MultiDevicePanel() {
             The headphones list no paired devices.
           </p>
         ) : (
-          <ul className="mt-2 divide-y divide-border" aria-label="Devices the headphones are paired with">
+          <ul className="stagger mt-2 divide-y divide-border" aria-label="Devices the headphones are paired with">
             {devices.map((device) => {
               const name = device.name || "Unnamed device";
               const busyHere = changing && pending?.id === device.id;
               return (
-                <li key={device.id} className="flex items-center gap-3.5 py-3.5">
+                <li key={device.id} className="fade-up flex items-center gap-3.5 py-3.5">
                   {/* What kind of thing this one is, is known. What kind the
                       others are is not, and is not guessed at. */}
                   <span
                     className={cn(
-                      "flex size-11 shrink-0 items-center justify-center rounded-xl",
+                      "flex size-11 shrink-0 items-center justify-center rounded-xl ring-1 ring-border transition-colors duration-300",
                       device.connected ? "bg-accent text-primary" : "bg-muted text-muted-foreground",
                     )}
                   >
@@ -354,14 +352,6 @@ function MultiDevicePanel() {
   );
 }
 
-/**
- * The upstream export shipped a hardcoded three-entry timeline with specific
- * timestamps. Those were invented, and they rendered identically whether or
- * not a device had ever connected. The timeline below is built from real
- * connection events recorded during this session instead.
- */
-const CONNECTION_EVENT_TYPES = new Set(["STATE", "SESSION"]);
-
 export function DevicePage() {
   const {
     connection,
@@ -370,7 +360,6 @@ export function DevicePage() {
     connect,
     reconnect,
     snapshot,
-    events,
     connectedTo,
     busy,
     model,
@@ -382,11 +371,9 @@ export function DevicePage() {
   const multiDeviceShown = isShown(capabilities.multipoint) || isShown(capabilities.connections);
   const onPhone = hostPlatform() === "android";
 
-  const timeline = events.filter((e) => CONNECTION_EVENT_TYPES.has(e.type)).slice(0, 8);
-
   return (
-    <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
-      <div className="flex flex-col gap-5 lg:col-span-2">
+    <div className="mx-auto max-w-3xl">
+      <div className="stagger flex flex-col gap-5">
         {/* The page used to open with a card of the headphones themselves:
             their picture, their name, and buttons to reconnect and
             disconnect. It was taken off as saying again what the rows below
@@ -398,13 +385,14 @@ export function DevicePage() {
             <Button
               size="sm"
               variant="ghost"
+              iconAnim="spin"
               icon={<ArrowLeftRight className="size-3.5" />}
               onClick={changeDevice}
             >
               Change device
             </Button>
           </div>
-          <div className="mt-3">
+          <div className="stagger mt-3">
             <InfoRow label="Connection">
               <span className="inline-flex flex-wrap items-center justify-end gap-2">
                 <ConnectionBadge state={connection} />
@@ -412,6 +400,7 @@ export function DevicePage() {
                   <Button
                     size="sm"
                     variant="outline"
+                    iconAnim="spin"
                     icon={<RefreshCw className="size-3.5" />}
                     disabled={busy !== null}
                     onClick={connection === "disconnected" ? connect : reconnect}
@@ -467,9 +456,13 @@ export function DevicePage() {
                   <button
                     onClick={() => setShowId((s) => !s)}
                     aria-label={showId ? "Hide device ID" : "Show device ID"}
-                    className="text-muted-foreground hover:text-foreground"
+                    className="press text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
                   >
-                    {showId ? <EyeOff className="size-3.5" /> : <Eye className="size-3.5" />}
+                    {showId ? (
+                      <EyeOff key="off" className="pop-in size-3.5" />
+                    ) : (
+                      <Eye key="on" className="pop-in size-3.5" />
+                    )}
                   </button>
                 </span>
               ) : (
@@ -492,39 +485,6 @@ export function DevicePage() {
         <FindMyBudsPanel />
       </div>
 
-      <Panel className="p-6">
-        <SectionLabel>Connection Timeline</SectionLabel>
-        {timeline.length === 0 ? (
-          <p className="mt-4 text-sm text-muted-foreground">
-            No connection events recorded yet this session. Events appear here as they happen —
-            nothing is carried over from previous runs.
-          </p>
-        ) : (
-          <ol className="mt-4 space-y-0">
-            {timeline.map((e, i) => (
-              <li key={e.id} className="relative flex gap-3 pb-6 last:pb-0">
-                <div className="flex flex-col items-center">
-                  <span
-                    className={cn(
-                      "mt-1 size-2.5 rounded-full",
-                      e.status === "success"
-                        ? "bg-success"
-                        : e.status === "warning"
-                          ? "bg-warning"
-                          : "bg-muted-foreground",
-                    )}
-                  />
-                  {i < timeline.length - 1 && <span className="w-px flex-1 bg-border" />}
-                </div>
-                <div className="-mt-0.5">
-                  <div className="text-sm">{e.description}</div>
-                  <div className="text-xs tabular-nums text-muted-foreground">{e.time}</div>
-                </div>
-              </li>
-            ))}
-          </ol>
-        )}
-      </Panel>
     </div>
   );
 }

@@ -174,6 +174,19 @@ export class BrowserSimulatedDevice {
   private batteryPercent = 78;
   private modeIndex = 0;
   private level = 6;
+  /** A custom mode set up in the simulated free slot, if one has been. */
+  private added: { index: number; name: string; preset: boolean }[] = [];
+  /** Wind block of each custom mode, by slot. */
+  private winds = new Map<number, boolean>();
+
+  private get modes() {
+    return [...this.profile.modes, ...this.added];
+  }
+
+  /** The simulated device has one free slot, where it has custom modes at all. */
+  private get canAddMode() {
+    return this.connected && !this.profile.lacks.includes('customNoiseControl') && this.added.length === 0;
+  }
   private eq: EqSettings = { bass: 0, mid: 0, treble: 0 };
   private multipoint = true;
   private otherConnected = true;
@@ -243,16 +256,20 @@ export class BrowserSimulatedDevice {
   }
 
   private get activeMode() {
-    return this.profile.modes.find((m) => m.index === this.modeIndex);
+    return this.modes.find((m) => m.index === this.modeIndex);
   }
 
   private noiseModes(): NoiseModeOption[] {
-    return this.profile.modes.map((m) => ({
+    return this.modes.map((m) => ({
       index: m.index,
       name: m.name,
       preset: m.preset,
       adjustable: !m.preset && !this.profile.lacks.includes('customNoiseControl'),
       active: m.index === this.modeIndex,
+      windBlock:
+        !m.preset && !this.profile.lacks.includes('customNoiseControl')
+          ? (this.winds.get(m.index) ?? false)
+          : undefined,
     }));
   }
 
@@ -306,6 +323,7 @@ export class BrowserSimulatedDevice {
       shortcut: this.connected ? this.shortcutState(now) : null,
       wear: this.connected ? this.wearState() : null,
       noiseModes: this.connected ? this.noiseModes() : null,
+      canAddMode: this.canAddMode,
       multipoint: this.connected
         ? { enabled: this.multipoint, source: 'simulated', readAt: now }
         : null,
@@ -378,7 +396,7 @@ export class BrowserSimulatedDevice {
             ? 0
             : command.mode === 'aware'
               ? 1
-              : this.profile.modes.find((m) => !m.preset)?.index;
+              : this.modes.find((m) => !m.preset)?.index;
         if (index === undefined) {
           return {
             kind: 'unsupported',
@@ -388,9 +406,32 @@ export class BrowserSimulatedDevice {
         return this.switchTo(index);
       }
 
+      case 'setWindBlock': {
+        if (!this.connected) return { kind: 'rejected', reason: 'No device is connected.' };
+        if (this.activeMode?.preset !== false || this.profile.lacks.includes('customNoiseControl')) {
+          return { kind: 'unsupported', reason: 'Wind block belongs to a custom mode.' };
+        }
+        this.winds.set(this.modeIndex, command.enabled);
+        return { kind: 'applied', verifiedAt: new Date().toISOString() };
+      }
+
+      case 'createCustomMode': {
+        if (!this.canAddMode) {
+          return { kind: 'unsupported', reason: 'The simulated device has no free slot.' };
+        }
+        const name = command.name.trim();
+        if (!name || this.modes.some((m) => m.name.toLowerCase() === name.toLowerCase())) {
+          return { kind: 'rejected', reason: 'That name is empty or already taken.' };
+        }
+        const index = Math.max(...this.modes.map((m) => m.index)) + 1;
+        this.added.push({ index, name, preset: false });
+        this.winds.set(index, command.windBlock);
+        return { kind: 'applied', verifiedAt: new Date().toISOString() };
+      }
+
       case 'selectNoiseMode': {
         if (!this.connected) return { kind: 'rejected', reason: 'No device is connected.' };
-        if (!this.profile.modes.some((m) => m.index === command.index)) {
+        if (!this.modes.some((m) => m.index === command.index)) {
           return { kind: 'rejected', reason: 'That is not one of the simulated device’s modes.' };
         }
         return this.switchTo(command.index);
@@ -485,6 +526,12 @@ export class BrowserSimulatedDevice {
           return {
             kind: 'unsupported',
             reason: 'The simulated device only has an adjustable level in a custom mode.',
+          };
+        }
+        if (this.winds.get(this.modeIndex)) {
+          return {
+            kind: 'unsupported',
+            reason: 'Wind Block is on in this mode, so its level is not set from here.',
           };
         }
         this.level = command.level;

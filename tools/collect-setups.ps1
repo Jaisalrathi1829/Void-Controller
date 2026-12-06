@@ -6,11 +6,13 @@
     Each build leaves what it makes several folders down inside its own build tree. This
     puts a copy of each where it is easy to find:
 
-      Setups\Void_<version>_x64-setup.exe      the Windows installer
-      Setups\Void-<version>-android-arm64.apk  the Android phone package
+      Setups\Windows\Void_<version>_x64-setup.exe      the Windows installer
+      Setups\Android\Void-<version>-android-arm64.apk  the Android phone package
 
     and writes Setups\README.txt saying what each file is, when it was built and its
-    checksum. A new build replaces the file of the same name.
+    checksum. A new build replaces the file of the same name; older versions stay.
+    Installers or packages left at the top of Setups\ (as builds before 0.1.2 put
+    them) are moved into their folder.
 
     The application was called Bose QC Control Center until 2026-10-16. Copies under
     that name are taken out of Setups\ once one under the new name is there, so that
@@ -33,6 +35,19 @@ $Root   = Resolve-Path (Join-Path $PSScriptRoot '..')
 $Setups = Join-Path $Root 'Setups'
 New-Item -ItemType Directory -Force -Path $Setups | Out-Null
 
+# Each kind in a folder of its own (the owner's wish, 2026-12-06), with
+# whatever an earlier build left at the top moved in beside it.
+$folders = @{ Windows = '*-setup.exe'; Android = '*.apk' }
+foreach ($sub in $folders.Keys) {
+    $dir = Join-Path $Setups $sub
+    New-Item -ItemType Directory -Force -Path $dir | Out-Null
+    Get-ChildItem -Path $Setups -Filter $folders[$sub] -File -ErrorAction SilentlyContinue |
+        ForEach-Object {
+            Move-Item -Force -Path $_.FullName -Destination (Join-Path $dir $_.Name)
+            Write-Host ("moved {0} into Setups\{1}" -f $_.Name, $sub)
+        }
+}
+
 $version = (Get-Content -Raw (Join-Path $Root 'app\src-tauri\tauri.conf.json') | ConvertFrom-Json).version
 
 # Where each build leaves its result, and what the copy is called. The installer keeps
@@ -40,12 +55,14 @@ $version = (Get-Content -Raw (Join-Path $Root 'app\src-tauri\tauri.conf.json') |
 $builds = @(
     @{
         What   = 'Windows installer'
+        Sub    = 'Windows'
         From   = Join-Path $Root 'app\src-tauri\target\release\bundle\nsis'
         Filter = '*-setup.exe'
         Name   = $null
     },
     @{
         What   = 'Android phone package (arm64)'
+        Sub    = 'Android'
         From   = Join-Path $Root 'app\src-tauri\gen\android\app\build\outputs\apk\arm64\release'
         Filter = 'app-arm64-release.apk'
         Name   = "Void-$version-android-arm64.apk"
@@ -61,7 +78,9 @@ $note = @(
     'Void - latest builds',
     '',
     'Copied here by tools\collect-setups.ps1 at the end of each build. A new build',
-    'replaces the file of the same name. Both install over the version already there.',
+    'replaces the file of the same name; older versions stay beside it. Windows',
+    'installers are in Windows\, Android packages in Android\. Both install over',
+    'the version already there.',
     ''
 )
 
@@ -77,6 +96,7 @@ foreach ($build in $builds) {
     }
 
     $name   = if ($build.Name) { $build.Name } else { $newest.Name }
+    $dest   = Join-Path $Setups $build.Sub
     # Only a build made under the new name goes to Setups; an old-named one
     # still lying in the build tree is not the latest.
     if ($build.Legacy -and ($newest.Name -like $build.Legacy)) {
@@ -85,28 +105,40 @@ foreach ($build in $builds) {
     }
     if ($build.Since -and ($newest.LastWriteTime -lt $build.Since)) {
         Write-Host ("{0}: the newest build was made before the rename to Void; nothing copied." -f $build.What)
-        $old = Get-ChildItem -Path $Setups -Filter $build.Legacy -File -ErrorAction SilentlyContinue |
+        $old = Get-ChildItem -Path $dest -Filter $build.Legacy -File -ErrorAction SilentlyContinue |
             Select-Object -First 1
         if ($old) {
-            $note += $old.Name
+            $note += ('{0}\{1}' -f $build.Sub, $old.Name)
             $note += ('  {0}, built before the rename: still Bose QC Control Center' -f $build.What)
             $note += ('  built   {0:yyyy-MM-dd HH:mm}' -f $old.LastWriteTime)
             $note += ''
         }
         continue
     }
-    $target = Join-Path $Setups $name
+    $target = Join-Path $dest $name
+    # A build already kept under another version's name is that version,
+    # not this one: the phone package's name comes from the version now set,
+    # whatever version it was built as.
+    $built = (Get-FileHash -Algorithm SHA256 -Path $newest.FullName).Hash
+    $same  = Get-ChildItem -Path $dest -Filter $build.Filter.Replace('app-arm64-release', '*') -File -ErrorAction SilentlyContinue |
+        Where-Object { $_.Name -ne $name -and $_.Length -eq $newest.Length } |
+        Where-Object { (Get-FileHash -Algorithm SHA256 -Path $_.FullName).Hash -eq $built } |
+        Select-Object -First 1
+    if ($same) {
+        Write-Host ("{0}: the newest build is {1}, already here; nothing copied." -f $build.What, $same.Name)
+        continue
+    }
     Copy-Item -Force -Path $newest.FullName -Destination $target
     $copy = Get-Item $target
     $hash = (Get-FileHash -Algorithm SHA256 -Path $target).Hash.ToLower()
 
     if ($build.Legacy) {
-        Get-ChildItem -Path $Setups -Filter $build.Legacy -File -ErrorAction SilentlyContinue |
+        Get-ChildItem -Path $dest -Filter $build.Legacy -File -ErrorAction SilentlyContinue |
             Where-Object { $_.Name -ne $name } |
             ForEach-Object { Remove-Item -Force $_.FullName; Write-Host ("removed the old-named copy {0}" -f $_.Name) }
     }
 
-    $note += $name
+    $note += ('{0}\{1}' -f $build.Sub, $name)
     $note += ('  {0}' -f $build.What)
     $note += ('  built   {0:yyyy-MM-dd HH:mm}' -f $copy.LastWriteTime)
     $note += ('  size    {0:N1} MB' -f ($copy.Length / 1MB))

@@ -918,11 +918,19 @@ fn model_state(obs: &Observed) -> Option<ModelState> {
 fn noise_modes(config: &::bmap::DeviceConfig, link: &LinkStatus) -> Option<Vec<NoiseModeOption>> {
     let confirmed = link.confirmed.as_ref()?;
     let options = offered_modes(config, link);
+    let slot = |index: u8| {
+        link.slots
+            .as_ref()
+            .and_then(|table| table.slots.iter().find(|s| s.index == index))
+    };
     Some(
         options
             .into_iter()
             .map(|o| NoiseModeOption {
                 active: o.index == confirmed.index,
+                // Shown where the mode's level can be changed: its wind block
+                // is written the same way, in the same frame.
+                wind_block: o.adjustable.then(|| slot(o.index).map(|s| s.wind_block)).flatten(),
                 index: o.index,
                 name: o.name,
                 preset: o.preset,
@@ -930,6 +938,18 @@ fn noise_modes(config: &::bmap::DeviceConfig, link: &LinkStatus) -> Option<Vec<N
             })
             .collect(),
     )
+}
+
+/// Whether a new custom mode can be set up: the model's mode writes are
+/// described, and the headphones' list, as last read, has a free editable
+/// slot.
+fn can_add_mode(config: &::bmap::DeviceConfig, link: &LinkStatus) -> bool {
+    let config = effective(config, link);
+    control::custom::can_adjust(&config)
+        && link
+            .slots
+            .as_ref()
+            .is_some_and(|table| control::custom::free_slot(&config, &table.slots).is_some())
 }
 
 /// What the headphones offer to switch to: their modes, from their own list
@@ -1018,20 +1038,24 @@ fn mark_what_the_model_lacks(
     let config = &effective(config, link);
     let model = config.info.name;
     let refused = |problem: &Option<String>| problem.as_deref().is_some_and(says_not_supported);
+    // Read, but never written: upstream has not checked a write on this model.
+    let unchecked = |addr: (u8, u8)| {
+        !control::models::writable(config, ::bmap::device::Addr(addr.0, addr.1))
+    };
     let lacks = [
         (
             CapabilityKey::Equalizer,
-            config.eq.is_none() || refused(&link.eq_problem),
-            format!("The {model} has no equalizer that can be set."),
+            config.eq.is_none() || refused(&link.eq_problem) || unchecked((1, 7)),
+            format!("The {model} has no equalizer that can be set from here."),
         ),
         (
             CapabilityKey::Multipoint,
-            refused(&link.multipoint_problem),
-            format!("The {model} has no multi-device switch."),
+            refused(&link.multipoint_problem) || unchecked((1, 10)),
+            format!("The {model} has no multi-device switch that can be set from here."),
         ),
         (
             CapabilityKey::DeviceRename,
-            refused(&link.name_problem),
+            refused(&link.name_problem) || unchecked((1, 2)),
             format!("The {model} cannot be renamed from here."),
         ),
         (
@@ -1693,6 +1717,17 @@ fn outcome_for(change: &ModeChange, config: &::bmap::DeviceConfig) -> CommandOut
 
 /// What to tell the user about an attempt to change a custom mode's level.
 /// Same rule as for a mode change: only a matching read-back is success.
+/// Applied only when the headphones then list the new mode.
+fn new_mode_outcome(made: &control::custom::NewMode) -> CommandOutcome {
+    match &made.verdict {
+        Verdict::Verified | Verdict::AlreadyActive => CommandOutcome::applied(),
+        Verdict::Unverified { reason } => CommandOutcome::sent_unverified(reason.clone()),
+        Verdict::Rejected { reason } => CommandOutcome::Rejected {
+            reason: format!("The headphones refused the new mode ({reason})."),
+        },
+    }
+}
+
 fn level_outcome(change: &LevelChange) -> CommandOutcome {
     let last_confirmed = || {
         let raw = change
@@ -1929,6 +1964,10 @@ impl BoseDevice for RealBoseDevice {
             noise_modes: match &target {
                 Some(target) if obs.connected => noise_modes(&target.config, &link),
                 _ => None,
+            },
+            can_add_mode: match &target {
+                Some(target) if obs.connected => can_add_mode(&target.config, &link),
+                _ => false,
             },
             shortcut: match (&target, &link.shortcut) {
                 (Some(_), Some(reading)) if obs.connected => {
@@ -2300,7 +2339,23 @@ impl BoseDevice for RealBoseDevice {
                 // headphones are in is ever edited.
                 let current = link.read_mode(true)?;
                 if let Some(preset) = preset_for_index(link.config(), current) {
-                    return Ok(Err(preset));
+                    return Ok(Err(format!(
+                        "The headphones are in {}, which has a fixed level, so nothing was \
+                         sent. Select Custom first.",
+                        preset.label()
+                    )));
+                }
+                // With wind block on, the headphones set the cancellation
+                // themselves; a level written then is not theirs to keep.
+                let wind = link
+                    .read_slots(false)?
+                    .iter()
+                    .any(|s| s.index == current && s.wind_block);
+                if wind {
+                    return Ok(Err("Wind Block is on in this mode, and the headphones set its \
+                                   noise cancellation themselves, so nothing was sent. Turn \
+                                   Wind Block off to choose a level."
+                        .to_string()));
                 }
                 link.set_custom_level(current, raw).map(Ok)
             })
@@ -2309,11 +2364,7 @@ impl BoseDevice for RealBoseDevice {
 
         Ok(match change {
             Ok(change) => level_outcome(&change),
-            Err(preset) => CommandOutcome::unsupported(format!(
-                "The headphones are in {}, which has a fixed level, so nothing was sent. Select \
-                 Custom first.",
-                preset.label()
-            )),
+            Err(why) => CommandOutcome::unsupported(why),
         })
     }
 
@@ -2407,6 +2458,56 @@ impl BoseDevice for RealBoseDevice {
 
     async fn set_auto_answer(&self, enabled: bool) -> DeviceResult<CommandOutcome> {
         self.set_wear_setting(false, enabled).await
+    }
+
+    async fn set_wind_block(&self, enabled: bool) -> DeviceResult<CommandOutcome> {
+        let target = match self.control_target_now()? {
+            Ok(target) => target,
+            Err(why) => return Ok(CommandOutcome::unsupported(why)),
+        };
+        let change = self
+            .with_link(target, move |link| {
+                // Only the custom mode the headphones are in is edited.
+                let current = link.read_mode(true)?;
+                if let Some(preset) = preset_for_index(link.config(), current) {
+                    return Ok(Err(preset));
+                }
+                link.set_custom_wind(current, enabled).map(Ok)
+            })
+            .await?
+            .map_err(device_error)?;
+        Ok(match change {
+            Ok(change) => level_outcome(&change),
+            Err(preset) => CommandOutcome::unsupported(format!(
+                "The headphones are in {}, which has no wind block to set, so nothing was sent.",
+                preset.label()
+            )),
+        })
+    }
+
+    async fn create_custom_mode(
+        &self,
+        name: &str,
+        level: u8,
+        wind_block: bool,
+    ) -> DeviceResult<CommandOutcome> {
+        if level > MAX_RAW_LEVEL {
+            return Err(DeviceError::InvalidInput(format!(
+                "noise control level must be 0-{MAX_RAW_LEVEL}, got {level}"
+            )));
+        }
+        let target = match self.control_target_now()? {
+            Ok(target) => target,
+            Err(why) => return Ok(CommandOutcome::unsupported(why)),
+        };
+        let name = name.to_string();
+        // The slider counts cancellation up; the device counts it down.
+        let raw = flip_level(level);
+        let made = self
+            .with_link(target, move |link| link.create_custom_mode(&name, raw, wind_block))
+            .await?
+            .map_err(device_error)?;
+        Ok(new_mode_outcome(&made))
     }
 
     async fn select_noise_mode(&self, index: u8) -> DeviceResult<CommandOutcome> {
@@ -2601,8 +2702,10 @@ mod tests {
         LevelChange {
             slot: 2,
             name: "Focus".into(),
+            edit: control::custom::SlotEdit::Level(3),
             requested_raw: 3,
             before_raw,
+            before_wind: false,
             sent: true,
             ack: Some(Ack::Acknowledged),
             after: after_raw.map(|raw| slot(2, "Focus", raw, true)),

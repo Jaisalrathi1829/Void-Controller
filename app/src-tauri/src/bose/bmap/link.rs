@@ -11,7 +11,7 @@
 //!     run — the evidence the capability engine needs before it will call
 //!     noise control verified rather than merely ready.
 
-use super::custom::{self, LevelChange, Slot};
+use super::custom::{self, LevelChange, NewMode, SlotEdit, Slot};
 use super::eq::{self, EqChange, EqLevels};
 use super::endpoint::{open_validated, probe_current_mode, Attempt, Connector, Endpoint, OpenError};
 use super::noise::{
@@ -541,12 +541,27 @@ impl<C: Connector> BmapLink<C> {
         self.status.last_failure = None;
         self.status.firmware = Some(endpoint.firmware.clone());
 
+        // A model that answers its settings only once notifications are on
+        // (the Noise Cancelling Headphones 700, upstream 0.6.0) is sent its
+        // notifications request first, as upstream sends it. Its answer
+        // changes nothing here; one that does not come is no reason to fail.
+        if let Some(payload) = self.config.notifications {
+            let packet = bmap::protocol::bmap_packet(9, 2, bmap::protocol::Operator::SetGet, payload);
+            let _ = bmap::Transport::send_recv(&transport, &packet);
+        }
+
         // Before this session is allowed to write anything, check that the
         // device's current-mode reply — or on a model with levels, its
         // noise-cancellation reply — has exactly the documented shape. A
         // device that answers that it has no mode function is asked for a
         // level instead, and one that has neither has no noise control.
-        if super::models::uses_levels(&self.config) {
+        if super::models::noise_unset(&self.config) {
+            self.status.framing_problem = None;
+            self.status.noise_absent = Some(
+                "This model's noise cancellation is a level Void does not set yet: nothing                  about setting it has been checked on one."
+                    .to_string(),
+            );
+        } else if super::models::uses_levels(&self.config) {
             self.probe_levels(&transport, None);
         } else {
             match probe_current_mode(&transport, &self.config) {
@@ -1109,6 +1124,7 @@ impl<C: Connector> BmapLink<C> {
 
     /// Renames the headphones and reports what they then called themselves.
     pub fn set_name(&mut self, requested: &str) -> Result<NameChange, LinkError> {
+        self.refuse_unchecked((1, 2), "name")?;
         // Proves the link is alive, reconnecting once if it is not.
         self.touch(true)?;
 
@@ -1299,12 +1315,28 @@ impl<C: Connector> BmapLink<C> {
         }
     }
 
+    /// Refuses, before anything is sent, a write the model's description
+    /// marks as unchecked (see [`super::models::writable`]).
+    fn refuse_unchecked(&self, addr: (u8, u8), what: &str) -> Result<(), LinkError> {
+        if super::models::writable(&self.config, bmap::device::Addr(addr.0, addr.1)) {
+            return Ok(());
+        }
+        Err(LinkError::new(
+            LinkErrorKind::Unsupported,
+            format!(
+                "The {} can be read, but Void does not change its {what}: no change to it has                  been checked on this model.",
+                self.config.info.name
+            ),
+        ))
+    }
+
     /// Switches multipoint and reports what the headphones then said.
     ///
     /// With multipoint going off the headphones keep one connection. If it
     /// is not this one they close it, and the session here is closed with it;
     /// the change is still confirmed, by the state they answered with first.
     pub fn set_multipoint(&mut self, requested: bool) -> Result<MultipointChange, LinkError> {
+        self.refuse_unchecked((1, 10), "multipoint setting")?;
         self.touch(true)?;
 
         let session = self.session.as_ref().expect("read_mode left a session open");
@@ -1352,6 +1384,7 @@ impl<C: Connector> BmapLink<C> {
 
     /// Sets the equalizer and reports what the device then said.
     pub fn set_eq(&mut self, requested: EqLevels) -> Result<EqChange, LinkError> {
+        self.refuse_unchecked((1, 7), "equalizer")?;
         // Proves the link is alive, reconnecting once if it is not.
         self.touch(true)?;
 
@@ -1527,26 +1560,101 @@ impl<C: Connector> BmapLink<C> {
     /// the headphones are in — and reports what the device then said.
     /// `raw` is on the device's own scale.
     pub fn set_custom_level(&mut self, index: u8, raw: u8) -> Result<LevelChange, LinkError> {
-        self.read_mode(true)?;
-        self.refuse_writes_on_bad_framing()?;
-        if let Some(why) = &self.status.slots_problem {
-            return Err(LinkError::new(
+        self.edit_custom(index, SlotEdit::Level(raw))
+    }
+
+    /// Switches wind block in the custom mode in `index` — which must be the
+    /// mode the headphones are in — and reports what the device then said.
+    pub fn set_custom_wind(&mut self, index: u8, on: bool) -> Result<LevelChange, LinkError> {
+        self.edit_custom(index, SlotEdit::WindBlock(on))
+    }
+
+    /// Refuses, before anything is sent, a change to a mode list that did
+    /// not read as documented.
+    fn refuse_on_bad_slots(&self) -> Result<(), LinkError> {
+        match &self.status.slots_problem {
+            Some(why) => Err(LinkError::new(
                 LinkErrorKind::UnexpectedFraming,
                 format!(
                     "The headphones' mode list does not match the documented format, so no \
                      change was sent. {why}"
                 ),
-            ));
+            )),
+            None => Ok(()),
         }
+    }
+
+    /// Keeps the remembered mode list in step with a slot just read back.
+    fn remember_slot(&mut self, after: &Slot) {
+        let at = (self.now_text)();
+        if let Some(table) = &mut self.status.slots {
+            match table.slots.iter_mut().find(|s| s.index == after.index) {
+                Some(slot) => *slot = after.clone(),
+                None => table.slots.push(after.clone()),
+            }
+            table.at = at;
+        }
+    }
+
+    /// Sets up a new custom mode in a free slot, and reports what the device
+    /// then said. `raw` is on the device's own scale.
+    pub fn create_custom_mode(
+        &mut self,
+        name: &str,
+        raw: u8,
+        wind_block: bool,
+    ) -> Result<NewMode, LinkError> {
+        self.read_mode(true)?;
+        self.refuse_writes_on_bad_framing()?;
+        self.refuse_on_bad_slots()?;
 
         let session = self.session.as_ref().expect("read_mode left a session open");
-        let result = custom::set_level(
+        let result = custom::create_mode(
             &session.conn,
             &session.transport,
-            index,
+            name,
             raw,
+            wind_block,
             self.timing.level_verify,
         );
+        self.collect_wire_log();
+        let made = match result {
+            Ok(made) => made,
+            Err(e @ BmapError::Device { .. }) => {
+                return Err(LinkError::new(
+                    LinkErrorKind::UnexpectedFraming,
+                    format!(
+                        "The headphones' mode list could not be read as documented, so nothing \
+                         was set up. {e}"
+                    ),
+                ));
+            }
+            Err(e) => return Err(self.fail(e)),
+        };
+        if let Some(after) = made.after.clone() {
+            self.remember_slot(&after);
+        }
+        if made.sent && made.after.is_none() {
+            self.close();
+        }
+        Ok(made)
+    }
+
+    fn edit_custom(&mut self, index: u8, edit: SlotEdit) -> Result<LevelChange, LinkError> {
+        self.read_mode(true)?;
+        self.refuse_writes_on_bad_framing()?;
+        self.refuse_on_bad_slots()?;
+
+        let session = self.session.as_ref().expect("read_mode left a session open");
+        let policy = self.timing.level_verify;
+        let result = match edit {
+            SlotEdit::Level(raw) => {
+                custom::set_level(&session.conn, &session.transport, index, raw, policy)
+            }
+            SlotEdit::WindBlock(on) => {
+                custom::set_wind_block(&session.conn, &session.transport, index, on, policy)
+            }
+        };
         self.collect_wire_log();
 
         let change = match result {
@@ -1567,18 +1675,11 @@ impl<C: Connector> BmapLink<C> {
         };
 
         // Keep the remembered list in step with what the device last said.
-        if let Some(after) = &change.after {
-            let at = (self.now_text)();
-            if let Some(table) = &mut self.status.slots {
-                match table.slots.iter_mut().find(|s| s.index == after.index) {
-                    Some(slot) => *slot = after.clone(),
-                    None => table.slots.push(after.clone()),
-                }
-                table.at = at;
-            }
+        if let Some(after) = change.after.clone() {
+            self.remember_slot(&after);
         }
 
-        if change.is_verified_change() {
+        if change.is_verified_change() && matches!(change.edit, SlotEdit::Level(_)) {
             self.status.level = Some(LevelProof {
                 slot: change.slot,
                 name: change.name.clone(),
@@ -2968,6 +3069,41 @@ mod tests {
             let change = l.control_playback(PlaybackRequest::PlayPause).unwrap();
             assert_eq!(change.control, Control::Play);
             assert!(change.is_confirmed());
+        }
+    }
+
+    mod noise_cancelling_700 {
+        use super::*;
+
+        fn link_700(stream: ScriptedStream) -> BmapLink<QueueConnector> {
+            BmapLink::new(
+                QueueConnector::new(vec![Ok(stream)]),
+                super::super::super::models::config_for(0x4024).unwrap(),
+                timing(Duration::ZERO),
+                || "2026-12-06T00:00:00Z".to_string(),
+            )
+        }
+
+        #[test]
+        fn notifications_are_asked_for_and_noise_is_left_alone() {
+            // firmware, then the notifications request; nothing about modes.
+            let stream = session(vec![vec![data(&[0x09, 0x02, 0x03, 0x00])]]);
+            let mut l = link_700(stream.clone());
+            l.ensure_open(false).unwrap();
+            let sent = stream.sent();
+            assert_eq!(sent[1], vec![0x09, 0x02, 0x02, 0x05, 0x01, 0x00, 0x05, 0x02, 0x37]);
+            assert!(sent.iter().all(|f| f[0] != 31), "no mode function asked");
+            assert!(l.status().noise_absent.is_some());
+            assert!(l.status().framing_problem.is_none());
+        }
+
+        #[test]
+        fn an_unchecked_write_is_refused_before_anything_is_sent() {
+            let stream = session(vec![vec![data(&[0x09, 0x02, 0x03, 0x00])]]);
+            let mut l = link_700(stream.clone());
+            let refused = l.set_eq(EqLevels { bass: 1, mid: 0, treble: 0 }).unwrap_err();
+            assert_eq!(refused.kind, LinkErrorKind::Unsupported);
+            assert!(stream.sent().is_empty(), "nothing sent, not even to open");
         }
     }
 }

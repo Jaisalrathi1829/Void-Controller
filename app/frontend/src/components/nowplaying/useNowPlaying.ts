@@ -27,7 +27,10 @@ export function useNowPlaying(enabled = true) {
 
   const refresh = useCallback(async () => {
     try {
-      setView(await ipc.getNowPlaying());
+      const next = await ipc.getNowPlaying();
+      // Read once a second: a reading that says what the last one said is
+      // not made a new one, so nothing that shows it is redrawn.
+      setView((prev) => (prev && JSON.stringify(prev) === JSON.stringify(next) ? prev : next));
     } catch {
       setView(null);
     } finally {

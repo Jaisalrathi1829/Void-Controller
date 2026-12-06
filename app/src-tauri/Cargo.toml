@@ -1,6 +1,6 @@
 [package]
 name = "bose-qc-control-center"
-version = "0.1.0"
+version = "0.1.2"
 description = "A fully local Windows control center for Bose QuietComfort headphones"
 authors = ["Bose QC Control Center contributors"]
 edition = "2021"
@@ -57,11 +57,21 @@ sherpa-onnx-sys = { version = "=1.13.8", default-features = false, features = ["
 
 # One instance only is a desktop concern (and a desktop-only plugin): Android
 # never runs two copies of an application.
+# Android: lowering the voice thread's priority (src/voice/mod.rs). Already in
+# the build through other crates.
+[target.'cfg(target_os = "android")'.dependencies]
+libc = "0.2"
+
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 tauri-plugin-single-instance = "2"
 
 [target.'cfg(windows)'.dependencies]
 windows-core = "0.58"
+# WebView2's own interfaces, to tell a hidden window's page to sleep and keep
+# its memory low (src/idle.rs). The versions Tauri already builds with, so
+# nothing new is compiled in; `windows-core` 0.61 is what they are cast with.
+webview2-com = "0.38"
+windows-core-61 = { package = "windows-core", version = "0.61" }
 
 [target.'cfg(windows)'.dependencies.windows]
 version = "0.58"
@@ -89,6 +99,7 @@ features = [
     "Win32_Devices_Properties",
     "Win32_Devices_DeviceAndDriverInstallation",
     "Win32_Foundation",
+    "Win32_System_Threading",
     "Win32_UI_Shell_PropertiesSystem",
 
     # RFCOMM sockets for the BMAP control channel (AF_BTH / BTHPROTO_RFCOMM)

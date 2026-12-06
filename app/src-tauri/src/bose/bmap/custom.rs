@@ -2,22 +2,24 @@
 //!
 //! Besides the fixed Quiet and Aware presets, the headphones hold a small
 //! number of editable modes, each with a name and a noise-cancellation level.
-//! This module reads them and adjusts the level of the one the headphones are
-//! currently in.
+//! This module reads them, adjusts the level and the wind block of the one
+//! the headphones are currently in, and sets up a new one in a free slot.
 //!
 //! The mode configuration format and its builder come from upstream. What is
 //! added here is the same discipline as for mode switching — read, write,
 //! read back — plus one rule specific to editing something the user saved:
 //!
-//! **A write may differ from what the device holds in exactly one byte.**
+//! **An edit may differ from what the device holds in exactly one byte.**
 //! A mode configuration carries a name, a voice-prompt id and other settings
 //! alongside the level, and they all travel in the same frame. Before a write
 //! goes out, the frame is compared field by field against the configuration
-//! the device just reported. If anything but the level would change — a name
-//! that does not survive re-encoding, a setting this build does not model —
-//! nothing is sent.
+//! the device just reported. If anything but the one setting being changed —
+//! the level, or the wind block — would change, nothing is sent.
 //!
-//! Modes are never created, renamed or deleted here.
+//! A new mode is written into one of the model's editable slots that holds
+//! none, with a name, a level and a wind block; the slot's own voice-prompt
+//! id and other settings are kept. It counts as made only when the slot is
+//! read back holding it. Modes are never renamed or deleted here.
 
 use super::noise::{describe_index, is_link_failure, Ack, Verdict, VerifyPolicy};
 use bmap::device::DeviceConfig;
@@ -110,7 +112,9 @@ const ULTRA2: Layout = Layout {
         setget_level: 35,
         auto: (43, 36),
         spatial: (44, 37),
-        wind: (45, 38),
+        // STATUS byte 46, not 45: byte 45 repeats the editable flag (upstream
+        // 0.6.0, checked on the model).
+        wind: (46, 38),
         anc: Some((47, 39)),
     }),
 };
@@ -331,14 +335,30 @@ fn error_from(reply: &BmapResponse) -> BmapError {
     }
 }
 
-/// The full record of one attempt to change a custom mode's level.
+/// The one setting an edit of a custom mode changes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SlotEdit {
+    /// The noise-cancellation level, on the device's own scale.
+    Level(u8),
+    /// Wind block on or off.
+    WindBlock(bool),
+}
+
+/// The full record of one attempt to change a custom mode's level or wind
+/// block.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LevelChange {
     pub slot: u8,
     pub name: String,
+    /// What was asked for.
+    pub edit: SlotEdit,
+    /// The level asked for: the requested one for a level edit, the one
+    /// held for a wind-block edit.
     pub requested_raw: u8,
     /// Level the device reported before anything was sent.
     pub before_raw: u8,
+    /// Wind block as the device reported it before anything was sent.
+    pub before_wind: bool,
     /// Whether a write was transmitted at all.
     pub sent: bool,
     pub ack: Option<Ack>,
@@ -350,17 +370,32 @@ pub struct LevelChange {
 impl LevelChange {
     /// True only for a change the device itself confirmed.
     pub fn is_verified_change(&self) -> bool {
-        self.verdict == Verdict::Verified && self.before_raw != self.requested_raw
+        self.verdict == Verdict::Verified
+            && match self.edit {
+                SlotEdit::Level(raw) => self.before_raw != raw,
+                SlotEdit::WindBlock(on) => self.before_wind != on,
+            }
     }
 }
 
-/// Checks that `payload` would change nothing on the device but the level.
+impl SlotEdit {
+    /// Whether a reading of the slot shows this edit made.
+    fn holds(self, slot: &Slot) -> bool {
+        match self {
+            SlotEdit::Level(raw) => slot.raw_level == raw,
+            SlotEdit::WindBlock(on) => slot.wind_block == on,
+        }
+    }
+}
+
+/// Checks that `payload` would change nothing on the device but the one
+/// setting `edit` names.
 fn check_minimal_edit(
     layout: &Layout,
     write: &WriteLayout,
     slot: &Slot,
     payload: &[u8],
-    requested_raw: u8,
+    edit: SlotEdit,
 ) -> Result<(), String> {
     let held = &slot.raw;
     if held.len() != layout.status_len || payload.len() != write.setget_len {
@@ -384,26 +419,42 @@ fn check_minimal_edit(
     if !same(write.spatial) {
         return Err("the spatial-audio setting would change".into());
     }
-    if !same(write.wind) {
-        return Err("the wind-block setting would change".into());
-    }
     if write.anc.is_some_and(|anc| !same(anc)) {
         return Err("the mode's noise-cancellation switch would change".into());
     }
-    if payload[write.setget_level] != requested_raw {
-        return Err("the level was not encoded where it is documented".into());
+    match edit {
+        SlotEdit::Level(raw) => {
+            if !same(write.wind) {
+                return Err("the wind-block setting would change".into());
+            }
+            if payload[write.setget_level] != raw {
+                return Err("the level was not encoded where it is documented".into());
+            }
+        }
+        SlotEdit::WindBlock(on) => {
+            if layout.status_level.map(|at| held[at]) != Some(payload[write.setget_level]) {
+                return Err("the level would change".into());
+            }
+            if payload[write.wind.1] != on as u8 {
+                return Err("the wind block was not encoded where it is documented".into());
+            }
+        }
     }
     Ok(())
 }
 
-/// What else changed between two readings of a slot, besides its level.
-fn collateral_changes(before: &Slot, after: &Slot) -> Vec<&'static str> {
+/// What else changed between two readings of a slot, besides what `edit`
+/// changes.
+fn collateral_changes(before: &Slot, after: &Slot, edit: SlotEdit) -> Vec<&'static str> {
     let mut changed = Vec::new();
     if before.name != after.name {
         changed.push("name");
     }
-    if before.wind_block != after.wind_block {
+    if matches!(edit, SlotEdit::Level(_)) && before.wind_block != after.wind_block {
         changed.push("wind block");
+    }
+    if matches!(edit, SlotEdit::WindBlock(_)) && before.raw_level != after.raw_level {
+        changed.push("level");
     }
     if before.spatial != after.spatial {
         changed.push("spatial audio");
@@ -435,10 +486,35 @@ pub fn set_level<T: Transport>(
     requested_raw: u8,
     policy: VerifyPolicy,
 ) -> BmapResult<LevelChange> {
-    if requested_raw > MAX_RAW_LEVEL {
-        return Err(BmapError::InvalidArg(format!(
-            "level must be 0-{MAX_RAW_LEVEL}, got {requested_raw}"
-        )));
+    edit_slot(conn, raw, index, SlotEdit::Level(requested_raw), policy)
+}
+
+/// Switches wind block in the custom mode the headphones are currently in,
+/// by the same discipline as [`set_level`]: one setting changed, the rest
+/// written back as the device reported it, and the result read back.
+pub fn set_wind_block<T: Transport>(
+    conn: &BmapConnection<T>,
+    raw: &T,
+    index: u8,
+    on: bool,
+    policy: VerifyPolicy,
+) -> BmapResult<LevelChange> {
+    edit_slot(conn, raw, index, SlotEdit::WindBlock(on), policy)
+}
+
+fn edit_slot<T: Transport>(
+    conn: &BmapConnection<T>,
+    raw: &T,
+    index: u8,
+    edit: SlotEdit,
+    policy: VerifyPolicy,
+) -> BmapResult<LevelChange> {
+    if let SlotEdit::Level(requested_raw) = edit {
+        if requested_raw > MAX_RAW_LEVEL {
+            return Err(BmapError::InvalidArg(format!(
+                "level must be 0-{MAX_RAW_LEVEL}, got {requested_raw}"
+            )));
+        }
     }
     let config = conn.config();
     let layout = layout_for(config).ok_or_else(|| unsupported_model(config))?;
@@ -478,37 +554,47 @@ pub fn set_level<T: Transport>(
         )));
     }
 
+    let (requested_raw, wind) = match edit {
+        SlotEdit::Level(raw) => (raw, slot.wind_block),
+        SlotEdit::WindBlock(on) => (slot.raw_level, on),
+    };
+    let what = match edit {
+        SlotEdit::Level(_) => "level",
+        SlotEdit::WindBlock(_) => "wind block",
+    };
     let record = |sent, ack, after: Option<Slot>, verdict| LevelChange {
         slot: index,
         name: slot.name.clone(),
+        edit,
         requested_raw,
         before_raw: slot.raw_level,
+        before_wind: slot.wind_block,
         sent,
         ack,
         after,
         verdict,
     };
 
-    if slot.raw_level == requested_raw {
+    if edit.holds(&slot) {
         return Ok(record(false, None, Some(slot.clone()), Verdict::AlreadyActive));
     }
 
-    // Upstream's builder, with every field but the level taken from what the
-    // device just reported.
+    // Upstream's builder, with every field but the one being changed taken
+    // from what the device just reported.
     let payload = builder(
         index,
         &slot.name,
         requested_raw,
         slot.spatial,
-        slot.wind_block,
+        wind,
         slot.anc_toggle,
         slot.prompt.0,
         slot.prompt.1,
     );
-    check_minimal_edit(layout, write, &slot, &payload, requested_raw).map_err(|why| {
+    check_minimal_edit(layout, write, &slot, &payload, edit).map_err(|why| {
         BmapError::Unsupported(format!(
-            "the level of {:?} was not changed, because writing it would alter more than the \
-             level: {why}",
+            "the {what} of {:?} was not changed, because writing it would alter more than the \
+             {what}: {why}",
             slot.name
         ))
     })?;
@@ -550,7 +636,7 @@ pub fn set_level<T: Transport>(
         Err(BmapError::Timeout(msg)) => Ack::Missing(msg),
         Err(e) if is_link_failure(&e) => {
             return Err(BmapError::Connection(format!(
-                "the connection failed while the level of {:?} was being written, so it is not \
+                "the connection failed while the {what} of {:?} was being written, so it is not \
                  known whether the headphones received it ({e})",
                 slot.name
             )));
@@ -567,7 +653,7 @@ pub fn set_level<T: Transport>(
         }
         match reread(conn) {
             Ok(now) => {
-                let done = now.raw_level == requested_raw;
+                let done = edit.holds(&now);
                 after = Some(now);
                 last_error = None;
                 if done {
@@ -590,16 +676,16 @@ pub fn set_level<T: Transport>(
     };
 
     let verdict = match (&after, &last_error) {
-        (Some(now), _) if now.raw_level == requested_raw => {
-            let also = collateral_changes(&slot, now);
+        (Some(now), _) if edit.holds(now) => {
+            let also = collateral_changes(&slot, now, edit);
             if also.is_empty() {
                 Verdict::Verified
             } else {
-                // The level is right, but this module's one promise — that
+                // The change is there, but this module's one promise — that
                 // nothing else is touched — did not hold. Say so.
                 Verdict::Unverified {
                     reason: format!(
-                        "The headphones report the new level, but other settings of {:?} changed \
+                        "The headphones report the new {what}, but other settings of {:?} changed \
                          as well: {}.",
                         slot.name,
                         also.join(", ")
@@ -608,15 +694,23 @@ pub fn set_level<T: Transport>(
             }
         }
         (Some(now), _) => Verdict::Unverified {
-            reason: format!(
-                "{acked}, but {:?} still reports level {} after {} read-back(s).",
-                slot.name,
-                now.strength(),
-                policy.attempts.max(1)
-            ),
+            reason: match edit {
+                SlotEdit::Level(_) => format!(
+                    "{acked}, but {:?} still reports level {} after {} read-back(s).",
+                    slot.name,
+                    now.strength(),
+                    policy.attempts.max(1)
+                ),
+                SlotEdit::WindBlock(_) => format!(
+                    "{acked}, but {:?} still reports wind block {} after {} read-back(s).",
+                    slot.name,
+                    if now.wind_block { "on" } else { "off" },
+                    policy.attempts.max(1)
+                ),
+            },
         },
         (None, Some(err)) => Verdict::Unverified {
-            reason: format!("{acked}, but the level could not be read back: {err}"),
+            reason: format!("{acked}, but the {what} could not be read back: {err}"),
         },
         (None, None) => Verdict::Unverified {
             reason: format!("{acked}, but no read-back was obtained."),
@@ -624,6 +718,247 @@ pub fn set_level<T: Transport>(
     };
 
     Ok(record(true, Some(ack), after, verdict))
+}
+
+/// The longest name a new mode is given, in bytes of UTF-8: the 32-byte
+/// field less the zero that ends it.
+pub const MAX_MODE_NAME_BYTES: usize = 31;
+
+/// A name as a new mode may be given it: trimmed, not empty, no longer than
+/// [`MAX_MODE_NAME_BYTES`], nothing in it that is not a printing character,
+/// and not "None" — which is how a free slot reads.
+pub fn check_mode_name(name: &str) -> Result<String, String> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err("Give the mode a name.".into());
+    }
+    if name.len() > MAX_MODE_NAME_BYTES {
+        return Err(format!(
+            "The name is {} bytes; the headphones hold at most {MAX_MODE_NAME_BYTES}.",
+            name.len()
+        ));
+    }
+    if name.chars().any(char::is_control) {
+        return Err("The name has a character that is not a printing one.".into());
+    }
+    if name.eq_ignore_ascii_case("none") {
+        return Err("\"None\" is how the headphones show a free slot; choose another name.".into());
+    }
+    Ok(name.to_string())
+}
+
+/// The lowest of the model's editable slots that holds no mode, if any.
+pub fn free_slot<'a>(config: &DeviceConfig, slots: &'a [Slot]) -> Option<&'a Slot> {
+    slots
+        .iter()
+        .filter(|s| s.editable && config.editable_slots.contains(&s.index) && !s.is_usable(config))
+        .min_by_key(|s| s.index)
+}
+
+/// The full record of one attempt to set up a new mode.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NewMode {
+    pub slot: u8,
+    pub name: String,
+    pub raw_level: u8,
+    pub wind_block: bool,
+    pub sent: bool,
+    pub ack: Option<Ack>,
+    /// The slot as most recently read back, if it could be.
+    pub after: Option<Slot>,
+    pub verdict: Verdict,
+}
+
+impl NewMode {
+    /// True only for a mode the device then listed as set.
+    pub fn is_verified_change(&self) -> bool {
+        self.verdict == Verdict::Verified
+    }
+
+    fn holds(&self, slot: &Slot, config: &DeviceConfig) -> bool {
+        slot.is_usable(config)
+            && slot.name.trim() == self.name
+            && slot.raw_level == self.raw_level
+            && slot.wind_block == self.wind_block
+    }
+}
+
+/// Sets up a new custom mode in the lowest free editable slot: its name, its
+/// level and its wind block, with the slot's own voice prompt and every other
+/// setting written back as the device reported them. Read back until the slot
+/// holds it.
+///
+/// Refused before anything is sent when the model's writes are not described,
+/// when no slot is free, when another mode already has the name, or when the
+/// frame would carry anything but those three settings.
+pub fn create_mode<T: Transport>(
+    conn: &BmapConnection<T>,
+    raw: &T,
+    name: &str,
+    requested_raw: u8,
+    wind_block: bool,
+    policy: VerifyPolicy,
+) -> BmapResult<NewMode> {
+    if requested_raw > MAX_RAW_LEVEL {
+        return Err(BmapError::InvalidArg(format!(
+            "level must be 0-{MAX_RAW_LEVEL}, got {requested_raw}"
+        )));
+    }
+    let name = check_mode_name(name).map_err(BmapError::InvalidArg)?;
+    let config = conn.config();
+    let layout = layout_for(config).ok_or_else(|| unsupported_model(config))?;
+    let write = layout.write.as_ref().ok_or_else(|| unsupported_model(config))?;
+    let (Some(mode_config), Some(builder)) = (config.mode_config, config.build_mode_config) else {
+        return Err(unsupported_model(config));
+    };
+
+    let before = read_slots(conn)?;
+    if before
+        .iter()
+        .any(|s| s.is_usable(config) && s.name.trim().eq_ignore_ascii_case(&name))
+    {
+        return Err(BmapError::InvalidArg(format!("a mode called {name:?} is already there")));
+    }
+    let slot = free_slot(config, &before).cloned().ok_or_else(|| {
+        BmapError::Unsupported("the headphones have no free slot for another mode".into())
+    })?;
+
+    let mut record = NewMode {
+        slot: slot.index,
+        name: name.clone(),
+        raw_level: requested_raw,
+        wind_block,
+        sent: false,
+        ack: None,
+        after: None,
+        verdict: Verdict::Unverified {
+            reason: "nothing was sent".into(),
+        },
+    };
+
+    let payload = builder(
+        slot.index,
+        &name,
+        requested_raw,
+        slot.spatial,
+        wind_block,
+        slot.anc_toggle,
+        slot.prompt.0,
+        slot.prompt.1,
+    );
+    // The frame may carry the slot, its prompt and the settings the device
+    // holds, and the three settings asked for — nothing else.
+    let held = &slot.raw;
+    let same = |(status, setget): (usize, usize)| payload[setget] == held[status];
+    let written_name = &payload[write.setget_name.clone()];
+    let name_back = std::str::from_utf8(written_name)
+        .map(|s| s.trim_end_matches('\0'))
+        .unwrap_or("");
+    let refusal = if held.len() != layout.status_len || payload.len() != write.setget_len {
+        Some("the configuration is not the documented size")
+    } else if payload[0] != held[0] || payload[1..3] != held[1..3] {
+        Some("the slot or its voice prompt would change")
+    } else if !same(write.auto) || !same(write.spatial) || write.anc.is_some_and(|a| !same(a)) {
+        Some("a setting other than the name, level and wind block would change")
+    } else if name_back != name {
+        Some("the name cannot be written byte for byte")
+    } else if payload[write.setget_level] != requested_raw || payload[write.wind.1] != wind_block as u8 {
+        Some("the level or wind block was not encoded where it is documented")
+    } else {
+        None
+    };
+    if let Some(why) = refusal {
+        return Err(BmapError::Unsupported(format!(
+            "no mode was set up, because the write would not be what was asked: {why}"
+        )));
+    }
+
+    let reread = |conn: &BmapConnection<T>| -> BmapResult<Slot> {
+        read_slots(conn)?
+            .into_iter()
+            .find(|s| s.index == slot.index)
+            .ok_or_else(|| BmapError::Device {
+                message: format!("the headphones did not list mode slot {}", slot.index),
+                code: 0,
+            })
+    };
+
+    let packet = bmap_packet(mode_config.0, mode_config.1, Operator::SetGet, &payload);
+    record.sent = true;
+    let ack = match raw.send_recv(&packet).map(|reply| parse_all_responses(&reply)) {
+        Ok(replies) => {
+            let mut from_config = replies
+                .iter()
+                .filter(|r| (r.fblock, r.func) == (mode_config.0, mode_config.1));
+            if let Some(refusal) = from_config.clone().find(|r| r.op == Operator::Error) {
+                record.after = reread(conn).ok();
+                record.verdict = Verdict::Rejected {
+                    reason: error_from(refusal).to_string(),
+                };
+                return Ok(record);
+            }
+            if from_config.any(|r| r.op == Operator::Status) {
+                Ack::Acknowledged
+            } else {
+                Ack::Missing("no STATUS reply to the write".into())
+            }
+        }
+        Err(BmapError::Timeout(msg)) => Ack::Missing(msg),
+        Err(e) if is_link_failure(&e) => {
+            return Err(BmapError::Connection(format!(
+                "the connection failed while {name:?} was being set up, so it is not known \
+                 whether the headphones received it ({e})"
+            )));
+        }
+        Err(e) => return Err(e),
+    };
+    record.ack = Some(ack.clone());
+
+    let mut last_error: Option<String> = None;
+    for attempt in 0..policy.attempts.max(1) {
+        if attempt > 0 && !policy.interval.is_zero() {
+            std::thread::sleep(policy.interval);
+        }
+        match reread(conn) {
+            Ok(now) => {
+                let done = record.holds(&now, config);
+                record.after = Some(now);
+                last_error = None;
+                if done {
+                    break;
+                }
+            }
+            Err(e) => {
+                let dead = is_link_failure(&e);
+                last_error = Some(e.to_string());
+                if dead {
+                    break;
+                }
+            }
+        }
+    }
+
+    let acked = match &ack {
+        Ack::Acknowledged => "The device acknowledged the new mode".to_string(),
+        Ack::Missing(why) => format!("The device did not acknowledge the new mode ({why})"),
+    };
+    record.verdict = match (&record.after, &last_error) {
+        (Some(now), _) if record.holds(now, config) => Verdict::Verified,
+        (Some(_), _) => Verdict::Unverified {
+            reason: format!(
+                "{acked}, but slot {} does not hold it after {} read-back(s).",
+                slot.index,
+                policy.attempts.max(1)
+            ),
+        },
+        (None, Some(err)) => Verdict::Unverified {
+            reason: format!("{acked}, but the slot could not be read back: {err}"),
+        },
+        (None, None) => Verdict::Unverified {
+            reason: format!("{acked}, but no read-back was obtained."),
+        },
+    };
+    Ok(record)
 }
 
 #[cfg(test)]
@@ -1217,5 +1552,114 @@ mod tests {
             panic!("expected Unverified");
         };
         assert!(reason.contains("wind block"), "{reason}");
+    }
+
+    // --- wind block and new modes ----------------------------------------------
+
+    /// A mode-list burst with slot 2 and slot 3 as given: (name, raw level,
+    /// wind block). An empty name is a free slot.
+    fn list_with(two: (&str, u8, bool), three: (&str, u8, bool)) -> BmapResult<Vec<u8>> {
+        let frame = |index: u8, (name, raw, wind): (&str, u8, bool)| {
+            let mut payload = status_payload(index, name, raw, true);
+            payload[46] = wind as u8;
+            let mut f = vec![0x1F, 0x06, 0x03, payload.len() as u8];
+            f.extend(payload);
+            f
+        };
+        let mut burst = vec![0x1F, 0x01, 0x07, 0x00, 0x1F, 0x06, 0x07, 0x00];
+        burst.extend(status_frame(0, "Quiet", 0, false));
+        burst.extend(status_frame(1, "Aware", 10, false));
+        burst.extend(frame(2, two));
+        burst.extend(frame(3, three));
+        burst.extend([0x1F, 0x06, 0x06, 0x00, 0x1F, 0x01, 0x06, 0x00]);
+        Ok(burst)
+    }
+
+    #[test]
+    fn wind_block_is_written_alone_and_read_back() {
+        let (change, frames) = run(
+            vec![
+                mode(2),
+                list_with(("Focus", 6, false), ("", 0, false)),
+                write_ack(),
+                list_with(("Focus", 6, true), ("", 0, false)),
+            ],
+            |c| super::set_wind_block(&c.conn, &c.raw, 2, true, policy()).unwrap(),
+        );
+        assert_eq!(change.verdict, Verdict::Verified);
+        assert!(change.is_verified_change());
+        let write = frames.iter().find(|f| is_write(f)).unwrap();
+        let payload = &write[4..];
+        let held = status_payload(2, "Focus", 6, true);
+        assert_eq!(payload[35], 6, "the level is kept");
+        assert_eq!(payload[38], 1, "wind block on");
+        assert_eq!(payload[1..3], held[1..3]);
+        assert_eq!(payload[3..35], held[6..38]);
+    }
+
+    #[test]
+    fn a_wind_block_that_does_not_take_is_not_called_done() {
+        let (change, _) = run(
+            vec![
+                mode(2),
+                list_with(("Focus", 6, false), ("", 0, false)),
+                write_ack(),
+                list_with(("Focus", 6, false), ("", 0, false)),
+                list_with(("Focus", 6, false), ("", 0, false)),
+                list_with(("Focus", 6, false), ("", 0, false)),
+            ],
+            |c| super::set_wind_block(&c.conn, &c.raw, 2, true, policy()).unwrap(),
+        );
+        assert!(matches!(change.verdict, Verdict::Unverified { .. }));
+        assert!(!change.is_verified_change());
+    }
+
+    #[test]
+    fn a_new_mode_fills_the_free_slot_and_is_read_back() {
+        let (made, frames) = run(
+            vec![
+                list_with(("Focus", 6, false), ("", 0, false)),
+                write_ack(),
+                list_with(("Focus", 6, false), ("Gym", 2, true)),
+            ],
+            |c| super::create_mode(&c.conn, &c.raw, " Gym ", 2, true, policy()).unwrap(),
+        );
+        assert_eq!(made.verdict, Verdict::Verified);
+        assert_eq!(made.slot, 3);
+        assert_eq!(made.name, "Gym");
+        let writes: Vec<_> = frames.iter().filter(|f| is_write(f)).collect();
+        assert_eq!(writes.len(), 1, "one write");
+        let payload = &writes[0][4..];
+        let free = status_payload(3, "", 0, true);
+        assert_eq!(payload[0], 3, "the free slot");
+        assert_eq!(payload[1..3], free[1..3], "its own voice prompt");
+        assert_eq!(&payload[3..6], b"Gym");
+        assert!(payload[6..35].iter().all(|&b| b == 0));
+        assert_eq!((payload[35], payload[38]), (2, 1));
+    }
+
+    #[test]
+    fn no_new_mode_without_a_free_slot_or_with_a_taken_name() {
+        let (full, frames) = run(vec![list_with(("Focus", 6, false), ("Music", 4, false))], |c| {
+            super::create_mode(&c.conn, &c.raw, "Gym", 2, false, policy())
+        });
+        assert!(matches!(full, Err(BmapError::Unsupported(_))));
+        assert!(!frames.iter().any(|f| is_write(f)), "nothing written");
+
+        let (taken, frames) = run(vec![list_with(("Focus", 6, false), ("", 0, false))], |c| {
+            super::create_mode(&c.conn, &c.raw, "focus", 2, false, policy())
+        });
+        assert!(matches!(taken, Err(BmapError::InvalidArg(_))));
+        assert!(!frames.iter().any(|f| is_write(f)));
+    }
+
+    #[test]
+    fn a_new_modes_name_is_checked() {
+        assert_eq!(check_mode_name("  Gym ").unwrap(), "Gym");
+        assert!(check_mode_name("   ").is_err());
+        assert!(check_mode_name("None").is_err());
+        assert!(check_mode_name("a\u{7}b").is_err());
+        assert!(check_mode_name(&"x".repeat(MAX_MODE_NAME_BYTES + 1)).is_err());
+        assert!(check_mode_name(&"x".repeat(MAX_MODE_NAME_BYTES)).is_ok());
     }
 }

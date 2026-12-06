@@ -92,7 +92,7 @@ export interface FeatureCapabilities {
   autoAnswer: Capability;
 }
 
-export type ThemePref = "system" | "light" | "dark";
+export type ThemePref = "light" | "dark";
 
 interface AppState {
   connection: ConnectionState;
@@ -192,8 +192,16 @@ interface AppState {
   setAncLevel: (n: number) => void;
   /** The device's own name for its active custom mode, if it is in one. */
   noiseLabel: string | null;
-  windBlock: boolean;
+  /**
+   * Wind block in the custom mode the headphones are in, as they last
+   * reported it. Null when that mode has none that can be set from here.
+   */
+  windBlock: boolean | null;
   setWindBlock: (b: boolean) => void;
+  /** A new custom mode can be set up: the headphones have a free slot. */
+  canAddMode: boolean;
+  /** Sets up a new custom mode; resolves to whether the headphones then listed it. */
+  createCustomMode: (name: string, level: number, windBlock: boolean) => Promise<boolean>;
 
   volume: number;
   setVolume: (n: number) => void;
@@ -268,6 +276,15 @@ const now = () => new Date().toLocaleTimeString([], { hour12: false });
  */
 const LIVE_REFRESH_MS = 5000;
 
+/** Whether two plain readings say the same thing. */
+function sameJson(a: unknown, b: unknown): boolean {
+  try {
+    return JSON.stringify(a) === JSON.stringify(b);
+  } catch {
+    return false;
+  }
+}
+
 /** Whether a capability status means the control must not be offered. */
 export function isUnavailable(cap: CapabilityStatus): boolean {
   return cap === "unknown" || cap === "unsupported";
@@ -295,14 +312,7 @@ export function shownPages(caps: FeatureCapabilities): Set<PageId> {
   return pages;
 }
 
-const THEME_KEY = "bose-qc.theme";
 const PROFILES_KEY = "bose-qc.profiles";
-
-function loadTheme(): ThemePref {
-  if (typeof localStorage === "undefined") return "system";
-  const raw = localStorage.getItem(THEME_KEY);
-  return raw === "light" || raw === "dark" || raw === "system" ? raw : "system";
-}
 
 function loadProfiles(): Profile[] {
   if (typeof localStorage === "undefined") return [];
@@ -374,10 +384,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const busyRef = useRef(false);
   const [events, setEvents] = useState<DiagEvent[]>([]);
 
-  const [windBlock, setWindBlockRaw] = useState(false);
 
   const [profiles, setProfiles] = useState<Profile[]>(loadProfiles);
-  const [theme, setThemeRaw] = useState<ThemePref>(loadTheme);
+  // Void opens in light every time; the top bar's button switches to dark
+  // for as long as the window is open.
+  const [theme, setTheme] = useState<ThemePref>("light");
   // Nothing is assumed about the settings until the native layer has said
   // what they are; until then every switch is off and inert.
   const [settings, setSettings] = useState<ipc.AppSettings>(() =>
@@ -386,25 +397,25 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const nativeAvailable = ipc.hasNativeLayer();
 
-  /* ---- theme ---- */
+  /* ---- theme ----
+   *
+   * A switch made while the window is up fades the surfaces from one theme
+   * to the other, for a moment only (`theme-fade`, styles.css). The first is
+   * applied at once: there is nothing on screen yet to fade from.
+   */
+  const themeApplied = useRef(false);
   useEffect(() => {
     const root = document.documentElement;
-    const apply = () => {
-      const prefersDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
-      root.classList.toggle("dark", theme === "dark" || (theme === "system" && prefersDark));
-    };
-    apply();
-    if (theme === "system") {
-      const mq = window.matchMedia("(prefers-color-scheme: dark)");
-      mq.addEventListener("change", apply);
-      return () => mq.removeEventListener("change", apply);
+    let fade: number | undefined;
+    const dark = theme === "dark";
+    if (themeApplied.current && root.classList.contains("dark") !== dark) {
+      root.classList.add("theme-fade");
+      fade = window.setTimeout(() => root.classList.remove("theme-fade"), 360);
     }
+    themeApplied.current = true;
+    root.classList.toggle("dark", dark);
+    return () => window.clearTimeout(fade);
   }, [theme]);
-
-  const setTheme = useCallback((t: ThemePref) => {
-    if (typeof localStorage !== "undefined") localStorage.setItem(THEME_KEY, t);
-    setThemeRaw(t);
-  }, []);
 
   /* ---- events ---- */
   const pushEvent = useCallback((e: Omit<DiagEvent, "id" | "time">) => {
@@ -430,7 +441,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const refresh = useCallback(async () => {
     try {
       const s = await ipc.getSnapshot();
-      setSnapshot(s);
+      // The same reading as before changes nothing on screen, and is not
+      // made to: every part of the window reads the snapshot, so a new
+      // object for it would redraw them all for nothing.
+      setSnapshot((prev) => (prev && sameJson(prev, s) ? prev : s));
       deviceErrorRef.current = null;
       setDeviceError(null);
     } catch (e) {
@@ -823,6 +837,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const kind: DeviceCategory = model?.category ?? "headphones";
   const batteryParts = useMemo(() => snapshot?.battery?.parts ?? [], [snapshot]);
   const noiseModes = snapshot?.noiseModes ?? null;
+  const windBlock = noiseModes?.find((m) => m.active)?.windBlock ?? null;
+  const canAddMode = snapshot?.canAddMode ?? false;
   const shortcut = snapshot?.shortcut ?? null;
   const wear = snapshot?.wear ?? null;
 
@@ -975,22 +991,28 @@ export function AppProvider({ children }: { children: ReactNode }) {
     [report],
   );
 
-  // No backend command exists for wind block. Rather than silently keeping a
-  // local flag that pretends to control hardware, say so.
+  // Wind block, like the level, is the headphones' own: the switch shows
+  // what they report, and moves when they report something new.
   const setWindBlock = useCallback(
     (b: boolean) => {
-      setWindBlockRaw(b);
-      toast.warning("Wind block is not available.", {
-        description:
-          "No verified interface exposes this on your headphones. The switch reflects your preference only and does not change the device.",
-      });
-      pushEvent({
-        type: "WIND_BLOCK",
-        description: "Wind block toggled — no device interface",
-        status: "warning",
+      void report("setWindBlock", () => ipc.setWindBlock(b), {
+        label: `Wind block ${b ? "on" : "off"}`,
+        eventType: "WIND_BLOCK",
       });
     },
-    [pushEvent],
+    [report],
+  );
+
+  const createCustomMode = useCallback(
+    async (name: string, level: number, wind: boolean) => {
+      const outcome = await report(
+        "createCustomMode",
+        () => ipc.createCustomMode(name, Math.round(level), wind),
+        { label: `New mode ${name.trim()}`, eventType: "ANC_CHANGE" },
+      );
+      return outcome?.kind === "applied";
+    },
+    [report],
   );
 
   const setConnection = useCallback(
@@ -1107,6 +1129,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       noiseLabel,
       windBlock,
       setWindBlock,
+      canAddMode,
+      createCustomMode,
       volume,
       setVolume,
       muted,
@@ -1158,7 +1182,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       lastSeen, refreshLastSeen, openLastSeenMap,
       choosing, changeDevice, chooseDevice, closeChooser,
       noise, setNoise, noiseReadAt, deviceNotice, deviceError, allowBluetooth,
-      ancLevel, setAncLevel, noiseLabel, windBlock, setWindBlock,
+      ancLevel, setAncLevel, noiseLabel, windBlock, setWindBlock, canAddMode, createCustomMode,
       volume, setVolume, muted, setMuted, audioEndpointName, volumeKnown, connectedTo,
       multipoint, setMultipoint, pairedDevices, renameDevice, setDeviceConnected,
       hardwareEq, setHardwareEq,

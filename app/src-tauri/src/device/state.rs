@@ -205,6 +205,10 @@ pub struct NoiseModeOption {
     pub adjustable: bool,
     /// The mode the device last said it is in.
     pub active: bool,
+    /// Wind block, for a custom mode whose wind block can be changed from
+    /// here, as the device last reported it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wind_block: Option<bool>,
 }
 
 /// An action a touch shortcut can be set to.
@@ -372,6 +376,10 @@ pub struct DeviceSnapshot {
     /// has not said.
     #[serde(default)]
     pub noise_modes: Option<Vec<NoiseModeOption>>,
+    /// Whether a new custom mode can be set up: the model's writes are
+    /// described and one of its editable slots is free.
+    #[serde(default)]
+    pub can_add_mode: bool,
     /// Whether multipoint is on, as the headphones last said. `None` when
     /// they have not said, or have no such thing.
     #[serde(default)]
@@ -410,6 +418,7 @@ impl DeviceSnapshot {
             equalizer: None,
             model: None,
             noise_modes: None,
+            can_add_mode: false,
             multipoint: None,
             shortcut: None,
             wear: None,

@@ -12,6 +12,8 @@ pub mod bluetooth;
 pub mod bose;
 pub mod device;
 pub mod host;
+#[cfg(desktop)]
+pub mod idle;
 pub mod last_seen;
 pub mod media;
 pub mod settings;
@@ -794,6 +796,12 @@ async fn run_command(state: &AppState, command: DeviceCommand) -> UiResult<Comma
         DeviceCommand::SetNoiseControlLevel { level } => {
             dev.set_noise_control_level(level).await?
         }
+        DeviceCommand::SetWindBlock { enabled } => dev.set_wind_block(enabled).await?,
+        DeviceCommand::CreateCustomMode {
+            name,
+            level,
+            wind_block,
+        } => dev.create_custom_mode(&name, level, wind_block).await?,
 
         // Windows system volume. Set, then re-read the endpoint and only
         // report success if it actually reports the requested value.
@@ -1324,6 +1332,15 @@ pub fn run() {
                             let _ = window.minimize();
                         }
                     }
+                } else if let Some(window) = app.get_webview_window(tray::MAIN_WINDOW) {
+                    // Started in the tray: once the page has had time to
+                    // load, it sleeps until the window is first shown.
+                    std::thread::spawn(move || {
+                        std::thread::sleep(std::time::Duration::from_secs(8));
+                        if !window.is_visible().unwrap_or(true) {
+                            idle::set(&window, true);
+                        }
+                    });
                 }
             }
 
@@ -1383,10 +1400,20 @@ pub fn run() {
                 {
                     api.prevent_close();
                     let _ = window.hide();
+                    if let Some(main) = app.get_webview_window(tray::MAIN_WINDOW) {
+                        idle::set(&main, true);
+                    }
                 }
-                tauri::WindowEvent::Resized(_) if to_tray => {
-                    if window.is_minimized().unwrap_or(false) {
+                // Minimized, or back: the page sleeps while it cannot be
+                // seen (see `idle`), and to the tray if that is the setting.
+                tauri::WindowEvent::Resized(_) => {
+                    let minimized = window.is_minimized().unwrap_or(false);
+                    if minimized && to_tray {
                         let _ = window.hide();
+                    }
+                    let unseen = minimized || !window.is_visible().unwrap_or(true);
+                    if let Some(main) = app.get_webview_window(tray::MAIN_WINDOW) {
+                        idle::set(&main, unseen);
                     }
                 }
                 _ => {}

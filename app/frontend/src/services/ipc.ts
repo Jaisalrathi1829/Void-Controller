@@ -41,6 +41,8 @@ export type DeviceCommand =
   | { kind: 'mediaPrevious' }
   | { kind: 'setNoiseControl'; mode: 'quiet' | 'aware' | 'custom' | 'off' }
   | { kind: 'setNoiseControlLevel'; level: number }
+  | { kind: 'setWindBlock'; enabled: boolean }
+  | { kind: 'createCustomMode'; name: string; level: number; windBlock: boolean }
   | { kind: 'selectNoiseMode'; index: number }
   | { kind: 'setEqualizer'; settings: { bass: number; mid: number; treble: number } }
   | { kind: 'setMultipoint'; enabled: boolean }
@@ -220,6 +222,29 @@ export async function setNoiseCancellationLevel(level: number): Promise<CommandO
     } satisfies IpcError;
   }
   return executeCommand({ kind: 'setNoiseControlLevel', level });
+}
+
+/** Wind block in the custom mode the headphones are in. */
+export async function setWindBlock(enabled: boolean): Promise<CommandOutcome> {
+  return executeCommand({ kind: 'setWindBlock', enabled });
+}
+
+/**
+ * Sets up a new custom mode in a free slot. `level` is noise cancellation
+ * 0-10, 10 the most.
+ */
+export async function createCustomMode(
+  name: string,
+  level: number,
+  windBlock: boolean,
+): Promise<CommandOutcome> {
+  if (!Number.isInteger(level) || level < 0 || level > 10) {
+    throw {
+      kind: 'invalid-input',
+      message: 'The noise-cancellation level must be a whole number from 0 to 10.',
+    } satisfies IpcError;
+  }
+  return executeCommand({ kind: 'createCustomMode', name: name.trim(), level, windBlock });
 }
 
 /**

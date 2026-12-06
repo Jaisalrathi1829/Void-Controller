@@ -28,7 +28,7 @@ function HeaderButton({
       aria-pressed={active}
       onClick={onClick}
       className={cn(
-        "flex size-7 items-center justify-center rounded-md outline-none transition-colors",
+        "press flex size-7 items-center justify-center rounded-md outline-none transition-colors",
         "hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring",
         active ? "text-primary" : "text-muted-foreground",
       )}
@@ -107,7 +107,7 @@ export function Widget() {
 
   return (
     <div className="h-dvh w-full p-2.5 text-foreground">
-      <div className="flex h-full flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-[0_2px_8px_rgba(0,0,0,0.28)]">
+      <div className="panel-enter flex h-full flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-[0_2px_8px_rgba(0,0,0,0.28)]">
         {/* The header is what the widget is dragged by. Everything in it
             that is not a button lets the pointer through to it. */}
         <header
@@ -116,9 +116,10 @@ export function Widget() {
         >
           <span
             aria-hidden
+            key={connected ? "on" : "off"}
             className={cn(
-              "pointer-events-none size-2 shrink-0 rounded-full",
-              connected ? "bg-success" : "bg-muted-foreground/50",
+              "pointer-events-none relative size-2 shrink-0 rounded-full",
+              connected ? "ping-once bg-success text-success" : "bg-muted-foreground/50",
             )}
           />
           <span className="pointer-events-none min-w-0 flex-1 truncate text-sm font-medium">
@@ -139,7 +140,11 @@ export function Widget() {
             active={settings.widgetOnTop}
             onClick={() => toggleSetting("widgetOnTop")}
           >
-            {settings.widgetOnTop ? <Pin className="size-3.5" /> : <PinOff className="size-3.5" />}
+            {settings.widgetOnTop ? (
+              <Pin key="on" className="spin-in size-3.5" />
+            ) : (
+              <PinOff key="off" className="spin-in size-3.5" />
+            )}
           </HeaderButton>
           <HeaderButton
             label="Open Void"
@@ -167,7 +172,7 @@ export function Widget() {
         </section>
 
         {connected ? (
-          <div className="flex min-h-0 flex-1 flex-col gap-4 px-4 py-3.5">
+          <div className="stagger rise-children flex min-h-0 flex-1 flex-col gap-4 px-4 py-3.5">
             {noiseShown && (
               <section>
                 <SectionLabel>Noise control</SectionLabel>
@@ -200,8 +205,9 @@ export function Widget() {
           aria-live="polite"
         >
           <p
+            key={status?.text ?? ""}
             data-testid="widget-status"
-            className={cn("truncate text-xs", status?.tone ?? "text-muted-foreground")}
+            className={cn("fade-up truncate text-xs", status?.tone ?? "text-muted-foreground")}
             title={status?.text}
           >
             {status?.text ?? " "}
