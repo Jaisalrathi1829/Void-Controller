@@ -75,7 +75,7 @@ export function ConnectionScreen({ state }: { state: ConnectionState }) {
   if (state === "connecting" || state === "reconnecting") {
     return (
       <Center>
-        <DeviceVisual size={300} active />
+        <DeviceVisual size={300} active state="searching" />
         <div className="mt-6 flex items-center gap-2 text-foreground">
           <Loader2 className="size-4 animate-spin text-primary" />
           <span className="font-medium">
@@ -177,7 +177,7 @@ export function ConnectionScreen({ state }: { state: ConnectionState }) {
   // disconnected
   return (
     <Center>
-      <DeviceVisual size={280} active={false} />
+      <DeviceVisual size={280} active={false} state="disconnected" interactive />
       <h2 className="mt-4">No Bose headphones connected.</h2>
       <p className="mt-2 max-w-sm text-sm text-muted-foreground">
         Connect your headphones to control noise, EQ, and profiles from here.

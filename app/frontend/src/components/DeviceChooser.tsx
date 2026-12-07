@@ -353,7 +353,7 @@ export function DeviceChooser() {
       <Screen step="found">
         {header}
         <div className="my-auto flex flex-col items-center py-10 text-center" data-testid="device-found">
-          <DeviceVisual size={240} kind={openingKind} active={opening.connected} />
+          <DeviceVisual size={240} kind={openingKind} active={opening.connected} state="connected" />
           <p className="mt-4 text-sm text-muted-foreground">Found</p>
           <h1 className="text-2xl font-semibold">{opening.name}</h1>
           <p className="mt-1 text-sm">{opening.model?.name ?? "A Bose device Void does not know"}</p>
@@ -376,7 +376,7 @@ export function DeviceChooser() {
       <Screen step="searching">
         {header}
         <div className="my-auto flex flex-col items-center py-10 text-center" data-testid="device-searching">
-          <DeviceVisual size={220} kind={kind} active />
+          <DeviceVisual size={220} kind={kind} active state="searching" />
           <h1 className="mt-4 text-xl font-semibold">Looking for your {noun(kind)}…</h1>
           <p className="mt-2 max-w-sm text-sm text-muted-foreground">
             Checking which Bose {noun(kind)} are connected to this{" "}

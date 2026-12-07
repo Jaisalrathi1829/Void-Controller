@@ -1,5 +1,16 @@
-import { useEffect, useMemo, useRef, type CSSProperties } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { cn } from "./ui/utils";
+import type { CloudState } from "./particles/ParticleHeadphones";
+import type { Rgb } from "./particles/headphoneCloud";
+
+// The headphones in points of light, loaded the first time they are shown:
+// the drawing library stays out of the start-up.
+const ParticleHeadphones = lazy(() => import("./particles/ParticleHeadphones"));
+
+/** Whether this window can draw with the graphics card at all. */
+const canDrawPoints = typeof window !== "undefined" && typeof window.WebGL2RenderingContext === "function";
+
+export type { CloudState };
 
 /*
  * The device, drawn locally, in the icon's manner: low-poly — navy facets,
@@ -204,12 +215,57 @@ export function DeviceVisual({
   size = 320,
   active = true,
   kind = "headphones",
+  state,
+  tint,
+  interactive = false,
   className,
 }: {
   size?: number;
   active?: boolean;
   /** What is drawn in the middle. */
   kind?: "headphones" | "earbuds";
+  /**
+   * For headphones drawn in points: held together, breathing while a
+   * connection is made, or drifted apart. By default, from `active`.
+   */
+  state?: CloudState;
+  /** Their colour, from the noise mode (`modeTint`). Ice blue by default. */
+  tint?: Rgb;
+  /** Drag to turn them, tap for a ripple. */
+  interactive?: boolean;
+  className?: string;
+}) {
+  const [failed, setFailed] = useState(false);
+  if (kind === "headphones" && canDrawPoints && !failed) {
+    return (
+      <div className={cn("relative flex items-center justify-center", className)} style={{ width: size, height: size }}>
+        <Suspense fallback={null}>
+          <ParticleHeadphones
+            size={size}
+            state={state ?? (active ? "connected" : "disconnected")}
+            tint={tint ?? ICE}
+            interactive={interactive}
+            onFail={() => setFailed(true)}
+          />
+        </Suspense>
+      </div>
+    );
+  }
+  return <OrbitVisual size={size} active={active} kind={kind} className={className} />;
+}
+
+const ICE: Rgb = [0.48, 0.7, 1.0];
+
+/** The drawn device inside its turning rings: earbuds, or where points cannot be drawn. */
+function OrbitVisual({
+  size,
+  active,
+  kind,
+  className,
+}: {
+  size: number;
+  active: boolean;
+  kind: "headphones" | "earbuds";
   className?: string;
 }) {
   const ring = size * 0.78; // picture diameter

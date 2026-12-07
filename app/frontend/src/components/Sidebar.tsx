@@ -14,6 +14,7 @@ import { BatteryIndicator, ConnectionBadge } from "./primitives";
 import { shownPages, useApp } from "../store";
 import type { PageId } from "../pages";
 import wolfLogo from "@/assets/wolf-logo.png";
+import { appVersion } from "@/version";
 
 const nav: { id: PageId; label: string; short: string; icon: React.ElementType }[] = [
   { id: "dashboard", label: "Dashboard", short: "Home", icon: LayoutDashboard },
@@ -45,7 +46,7 @@ export function AppVersion() {
       className="rounded-md border border-border px-1.5 py-px text-[10px] font-medium tabular-nums text-muted-foreground"
       data-testid="app-version"
     >
-      v{__APP_VERSION__}
+      v{appVersion}
     </span>
   );
 }

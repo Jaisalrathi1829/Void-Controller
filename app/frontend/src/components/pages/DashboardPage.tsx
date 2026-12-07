@@ -1,5 +1,7 @@
 import { ChevronRight, Volume2, Waves, Wind } from "lucide-react";
-import { DeviceVisual } from "../DeviceVisual";
+import { useMemo } from "react";
+import { DeviceVisual, type CloudState } from "../DeviceVisual";
+import { modeTint } from "../particles/headphoneCloud";
 import { NoiseModePicker } from "../NoiseModes";
 import { NowPlayingCard, PlayingElsewhereCard } from "../nowplaying/NowPlayingCard";
 import { useNowPlaying } from "../nowplaying/useNowPlaying";
@@ -34,7 +36,27 @@ export function DashboardPage({ onNavigate }: { onNavigate: (p: any) => void }) 
     setHardwareEq,
     profiles,
     applyProfile,
+    noise,
+    noiseModes,
+    ancLevel,
+    windBlock,
   } = useApp();
+
+  // The headphones' picture says how they are connected, and is coloured by
+  // the noise mode they are in.
+  const cloudState: CloudState =
+    connection === "connected" || connection === "simulated"
+      ? "connected"
+      : connection === "connecting" || connection === "reconnecting"
+        ? "searching"
+        : "disconnected";
+  const activeMode = noiseModes?.find((m) => m.active) ?? null;
+  const modeName = activeMode?.name;
+  const modePreset = activeMode?.preset;
+  const tint = useMemo(
+    () => modeTint({ name: modeName, preset: modePreset, noise, level: ancLevel, windBlock }),
+    [modeName, modePreset, noise, ancLevel, windBlock],
+  );
 
   const onPhone = hostPlatform() === "android";
   // What is playing: on this computer, and through the headphones from
@@ -74,6 +96,9 @@ export function DashboardPage({ onNavigate }: { onNavigate: (p: any) => void }) 
               size={onPhone ? 260 : 320}
               kind={kind}
               active={connection === "connected" || connection === "simulated"}
+              state={cloudState}
+              tint={tint}
+              interactive
             />
           </div>
         </div>

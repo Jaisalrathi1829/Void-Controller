@@ -6,6 +6,7 @@ import {
 import { VoiceFeedbackPanel } from "./VoiceFeedbackPanel";
 import { WolfMark } from "../Sidebar";
 import { useApp } from "../../store";
+import { appVersion } from "@/version";
 import { hostPlatform, type SettingKey } from "@/services/ipc";
 
 function SettingRow({
@@ -117,7 +118,7 @@ export function SettingsPage() {
           <div className="leading-tight">
             <div className="text-lg font-semibold tracking-[0.28em]">VOID</div>
             <div className="mt-1 text-sm text-muted-foreground">
-              Version <span className="font-medium tabular-nums text-foreground">{__APP_VERSION__}</span>
+              Version <span className="font-medium tabular-nums text-foreground">{appVersion}</span>
             </div>
           </div>
         </div>

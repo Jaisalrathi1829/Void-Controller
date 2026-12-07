@@ -1682,3 +1682,56 @@ Windows installers in `Setups\Windows\`, Android packages in
 `Setups\Android\`, every earlier version kept beside the newest
 (`tools\collect-setups.ps1` moves any stray top-level ones in, and will not
 copy an unchanged APK again under a new version's name).
+
+## 27. The headphones in points of light (2026-12-07, experimental)
+
+From the owner's "Particle headphones 2" scene (`D:\PROJECTS\Particle
+Effect\headphone2.html`, made in another session): the over-ear headphones
+as a cloud of points, sampled part by part from the product photos and the
+published 184 × 152 × 76 mm, no name or logo. It replaces the drawn
+headphones wherever they appeared (dashboard, connection screens, device
+chooser); earbuds, and any window without WebGL2 or whose drawing context
+is lost, keep the old picture.
+
+The owner chose three of the ideas offered:
+
+- **Connection as shape.** Held together when connected; breathing in and
+  out while looking for or opening a connection; drifted apart into dust
+  (silhouette still readable, dimmer, slower turn) when not connected. A
+  screen showing it arrives drifted and gathers — so connecting reads as
+  the points snapping together.
+- **Noise mode as colour.** Quiet / High / Wind ice blue, Aware / Off
+  amber, Immersion violet, QC35 Low mint; a custom mode sits between amber
+  and blue by its own level (wind block: full, blue). Eased, not switched.
+- **Touch.** Tap sends a warm ripple through the points; drag turns them
+  (sideways only on touch, so a vertical swipe still scrolls). Dashboard
+  and the not-connected screen.
+
+The scene's timed hold/drift/float/return cycle is gone; the connection
+drives it. Faint warm sound rings run from the cups only while connected.
+Light theme draws it as ink (normal blending, the mode's colour taken
+toward navy, solid dots) because additive glow vanishes on white; dark
+theme keeps the glow. Point size scales up for the panel (the original
+filled a screen).
+
+Cost: three.js 0.187 bundled (no CDN — Void stays offline), in its own
+chunk (527 kB, 133 kB gzipped) loaded only when the headphones are first
+drawn; the main bundle is unchanged. 60 000 points on a computer, 40 000 on
+Android, sampled once per run and reused. The graphics card moves every
+point; the page sets about a dozen numbers a frame. Drawing is capped at
+60 frames a second (a 120 Hz phone would otherwise draw twice as often),
+stops when scrolled out of sight or the window is hidden, and with reduced
+motion draws a still frame only when something changes. Each mount makes
+its own canvas and gives its GL context back on the way out. Not measured
+on the S24 or the Windows build.
+
+Later the same day (the owner, on the start-up screens): searching should
+show the headphones scattered and moving, and once Aurora is recognized
+they come together and the home page follows. Now: looking is fully
+scattered (0.8–1.0 let go) and stirred — the dust wanders further and
+faster (`uStir`); a recognized device's "Found … Opening…" screen gathers
+it, whether or not the link is open yet; and the cloud's state (how far
+apart, brightness, turn, colour) is carried from one screen to the next,
+so looking → found → home is one continuous motion rather than three
+restarts — the home page shows it already whole, or finishing gathering.
+The kind chooser (headphones or earbuds) is unchanged, at the owner's word.

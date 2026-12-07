@@ -109,8 +109,11 @@ describe('about', () => {
   it('shows which version of Void this is', async () => {
     ipcMock.getSettings.mockResolvedValue(settings());
     await renderPage();
-    expect(screen.getByTestId('about')).toHaveTextContent(`Version ${__APP_VERSION__}`);
-    expect(__APP_VERSION__).toMatch(/^\d+\.\d+\.\d+$/);
+    expect(__APP_VERSION__).toMatch(/^\d+\.\d+\.\d+(-[A-Za-z]+)?$/);
+    // Shown the way people read it: 0.1.3-Beta as 0.1.3 Beta.
+    const shown = __APP_VERSION__.replace('-', ' ');
+    expect(screen.getByTestId('about')).toHaveTextContent(`Version ${shown}`);
+    expect(screen.getByTestId('about')).not.toHaveTextContent('-');
   });
 });
 
