@@ -125,6 +125,39 @@
   animation: fade-up 0.32s var(--ease-out) backwards;
 }
 
+/* A number that has just changed settles into place: once, on the change. */
+@keyframes tick {
+  from {
+    opacity: 0.35;
+    transform: translate3d(0, -3px, 0);
+  }
+}
+.tick {
+  display: inline-block;
+  animation: tick 0.28s var(--ease-out) backwards;
+}
+
+/* A card that has just been used glows round its edge, once. */
+@keyframes flash-ring {
+  0% {
+    opacity: 0;
+  }
+  30% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+.flash-ring {
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 2px color-mix(in oklch, var(--primary) 55%, transparent);
+  animation: flash-ring 0.9s var(--ease-out) forwards;
+}
+
 /* Every child of a `.rise-children` rises into place (with `.stagger`, in turn). */
 .rise-children > * {
   animation: fade-up 0.36s var(--ease-out) backwards;

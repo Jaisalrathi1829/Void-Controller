@@ -1735,3 +1735,63 @@ apart, brightness, turn, colour) is carried from one screen to the next,
 so looking → found → home is one continuous motion rather than three
 restarts — the home page shows it already whole, or finishing gathering.
 The kind chooser (headphones or earbuds) is unchanged, at the owner's word.
+
+2026-12-08, from the owner after testing 0.1.3 Beta: the found screen went
+to the home page as soon as the device opened, so the gathering was hardly
+seen. Now the search screen stays at least 1.8 s (scattered, stirring),
+and the found screen at least 3.5 s from the moment the device is
+recognized (`FOUND_HOLD_MS`): the connection opens at once underneath
+(`chooseDevice(id, name, holdUntil)` sets the snapshot, then waits for the
+hold before closing the chooser), only the move to the home page waits. A
+failed open still returns to the list at once.
+
+### 27a. Disconnected means the audio is (2026-12-08)
+
+The owner: disconnecting Aurora on the laptop sent sound to the speakers,
+but Void went on showing it connected. Windows keeps a Bluetooth link to
+the headphones with no audio: their device entry says connected while the
+music (A2DP `110B`) and call (Hands-Free `111E`) entries say not.
+
+Those entries cannot be the test: on 2026-12-09, with Aurora connected and
+playing, they still said "not connected". The test is the audio endpoints
+instead, matched to the device by Windows' container id
+(`playback::audio_presence`): recorded every 2 s on Aurora, they were
+Active while connected, Not present within 2 s of disconnecting, Unplugged
+for about 3 s while reconnecting, then Active. A device with audio
+endpoints now counts as connected only while its Bluetooth entry says so
+and one of its endpoints is live (active or disabled);
+a device with none goes by its entries, as before
+(`pnp::merged_connected`). Void's own reading, recorded through a
+disconnect and reconnect: connected → disconnected → connected. The
+watcher (notifications, spoken "disconnected") and the window use the same
+reading, so the home page turns to the drifted-apart screen within about
+five seconds. A second "Aurora" entry Windows lists for a few seconds while
+disconnecting cannot be taken for the headphones: Void follows the exact
+entry chosen in the device chooser.
+
+### 27b. Consumer polish (2026-12-08)
+
+Asked for: check everything, rearrange where useful, smooth rough edges and
+text boxes, add fluid motion, remove what is not needed, keep it light.
+
+- Said once: "Connected" in the sidebar on a computer, the top bar on a
+  phone (no longer also in the home card); section headings have one marker,
+  not an icon and a diamond.
+- Device page: Transport, Device ID and an empty "Connected to" row gone;
+  the Connection row shows only when there is something to do (Reconnect);
+  Firmware only when known; "Tested with Void" gone (an untested model still
+  says so); heading "Details", button "Change".
+- Profiles: the Wind Block switch that was saved but never applied is gone;
+  one create button on the empty page; same width as the other pages.
+- One text box (`TextField`): profile name, new mode name, rename.
+- Shorter text throughout Settings, Voice, connection screens and Noise; the
+  voice-missing note no longer gives a developer's command.
+- Home: the empty profiles card is a "save a profile" prompt; the headphone
+  picture is smaller on a phone so Noise and Volume fit on the first screen;
+  the card's headphones fill its height on a wide window.
+- Motion (CSS, once, transform/opacity): a slider's value settles in when it
+  changes from elsewhere; an applied profile's card glows once; Device rows
+  light on hover. On Android the point cloud draws at about 40 frames a
+  second once it is held and untouched (60 otherwise).
+
+Main script unchanged in size (214 kB); 313 frontend tests pass.

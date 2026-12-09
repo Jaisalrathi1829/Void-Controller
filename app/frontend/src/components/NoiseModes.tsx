@@ -35,7 +35,7 @@ function iconFor(mode: NoiseModeOption) {
 export function describeMode(mode: NoiseModeOption): string {
   const name = mode.name.trim().toLowerCase();
   if (name === "quiet") return "Maximum noise cancellation for focus and quiet environments.";
-  if (name === "aware") return "Let ambient sound through so you stay aware of your surroundings.";
+  if (name === "aware") return "Lets the world in, so you can hear what is around you.";
   // The levels of the QuietComfort 35 generation.
   if (name === "high") return "Full noise cancellation.";
   if (name === "low") return "Less noise cancellation: some of your surroundings come through.";
@@ -44,7 +44,7 @@ export function describeMode(mode: NoiseModeOption): string {
   if (mode.preset) return "One of the modes built into your headphones.";
   if (mode.adjustable && mode.windBlock) return "A mode you set up, with Wind Block on.";
   return mode.adjustable
-    ? "A mode you set up. Its noise-cancellation level can be changed below."
+    ? "Your own mode. Set its level below."
     : "A mode you set up in the Bose app.";
 }
 
@@ -122,7 +122,7 @@ export function NoiseModePicker({
       label: nameCustom && noise === "custom" && noiseLabel ? noiseLabel : "Custom",
       icon: icons ? <SlidersHorizontal className="size-4" /> : undefined,
       disabled: isUnavailable(capabilities.customAnc),
-      hint: customHint ?? "These headphones have no custom mode this application can select.",
+      hint: customHint ?? "No custom mode to choose on these headphones.",
     });
   }
   return (

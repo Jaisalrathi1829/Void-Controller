@@ -23,8 +23,9 @@ export function TopBar({ page }: { page: PageId }) {
       </div>
 
       <div className="flex items-center gap-2">
-        {/* The connection as the device reports it: a status, not a control. */}
-        <span className="flex items-center rounded-lg border border-border bg-card px-2.5 py-1.5 text-sm">
+        {/* The connection as the device reports it: a status, not a control.
+            On a computer the sidebar says it; on a phone, this. */}
+        <span className="flex items-center rounded-lg border border-border bg-card px-2.5 py-1.5 text-sm md:hidden">
           <ConnectionBadge state={connection} />
         </span>
 

@@ -1,13 +1,13 @@
 import { useState } from "react";
 import { Info, Plus, TriangleAlert, Wind } from "lucide-react";
-import { Button, Panel, Range, SectionLabel, Toggle } from "../primitives";
+import { Button, Panel, Range, SectionLabel, TextField, Toggle } from "../primitives";
 import { Modal } from "../Modal";
 import { NoiseModePicker, describeMode, isSwitchingMode } from "../NoiseModes";
 import { useApp, type NoiseMode, capabilityMeta, isShown, isUnavailable } from "../../store";
 
 const descriptions: Record<NoiseMode, string> = {
   quiet: "Maximum noise cancellation for focus and quiet environments.",
-  aware: "Let ambient sound through so you stay aware of your surroundings.",
+  aware: "Lets the world in, so you can hear what is around you.",
   custom: "Dial in the exact level of noise cancellation you prefer.",
 };
 
@@ -77,21 +77,21 @@ function NewModeDialog({ open, onClose }: { open: boolean; onClose: () => void }
           <label htmlFor="new-mode-name" className="mb-1.5 block">
             Name
           </label>
-          <input
+          <TextField
             id="new-mode-name"
             autoFocus
             value={name}
             maxLength={40}
             placeholder="e.g. Commute"
             disabled={saving}
+            invalid={touched && !!problem}
             onChange={(e) => setName(e.target.value)}
             onBlur={() => setTouched(true)}
             onKeyDown={(e) => {
               if (e.key === "Enter") void create();
             }}
-            className="w-full rounded-lg border border-border bg-input-background px-3 py-2 text-sm outline-none transition-[border-color] duration-200 focus:border-ring/60 focus-visible:ring-2 focus-visible:ring-ring/50"
           />
-          {touched && problem && <p className="mt-1.5 text-xs text-warning">{problem}</p>}
+          {touched && problem && <p className="fade-up mt-1.5 text-xs text-warning">{problem}</p>}
         </div>
         <div className="flex items-center justify-between gap-4">
           <div>
@@ -205,7 +205,7 @@ export function NoisePage() {
               ? describeMode(activeMode)
               : noise
                 ? descriptions[noise]
-                : "The device has not reported its current mode, so none is shown as active."}
+                : "Waiting for the headphones to say which mode they are in."}
         </p>
 
         {deviceNotice && (
@@ -226,7 +226,7 @@ export function NoisePage() {
             <Info className="mt-0.5 size-4 shrink-0 text-warning" />
             <span className="text-muted-foreground">
               {evidence ??
-                "This control is not yet verified on your headphones, so changes may not take effect on the device."}
+                "Not yet confirmed on your headphones: a change may not take effect."}
             </span>
           </div>
         )}

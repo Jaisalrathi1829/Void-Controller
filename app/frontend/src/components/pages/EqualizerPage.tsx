@@ -1,4 +1,4 @@
-import { Check, Cpu } from "lucide-react";
+import { Check } from "lucide-react";
 import {
   Panel,
   Range,
@@ -157,7 +157,6 @@ export function EqualizerPage() {
       <Panel className="p-6">
         <div className="mb-1 flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <Cpu className="size-4 text-primary" aria-hidden />
             <SectionLabel>Equalizer</SectionLabel>
           </div>
         </div>

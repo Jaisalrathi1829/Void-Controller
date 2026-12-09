@@ -21,9 +21,10 @@ use std::time::{Duration, Instant};
 use windows::core::{GUID, PCWSTR};
 use windows::Win32::Media::Audio::Endpoints::IAudioMeterInformation;
 use windows::Win32::Media::Audio::{
-    eConsole, eRender, IAudioClient, IAudioRenderClient, IMMDevice, IMMDeviceEnumerator,
+    eAll, eConsole, eRender, IAudioClient, IAudioRenderClient, IMMDevice, IMMDeviceEnumerator,
     MMDeviceEnumerator, AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM,
-    AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY, DEVICE_STATE_ACTIVE, WAVEFORMATEX,
+    AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY, DEVICE_STATEMASK_ALL, DEVICE_STATE_ACTIVE,
+    DEVICE_STATE_DISABLED, WAVEFORMATEX,
 };
 use windows::Win32::System::Com::{
     CoCreateInstance, CoInitializeEx, CoTaskMemFree, CLSCTX_ALL, COINIT_MULTITHREADED, STGM_READ,
@@ -161,6 +162,67 @@ pub fn output_for_device(container_id: &str) -> Result<Option<Output>, String> {
         }
     }
     Ok(None)
+}
+
+/// Which physical devices have audio endpoints at all, and which of those
+/// have one Windows can use right now. Container ids, as `normalize_guid`
+/// writes them.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct AudioPresence {
+    pub any: std::collections::HashSet<String>,
+    pub live: std::collections::HashSet<String>,
+}
+
+impl AudioPresence {
+    /// For a device with audio endpoints, whether one is live; for a device
+    /// without any, nothing to say.
+    pub fn of(&self, container_id: &str) -> Option<bool> {
+        let id = normalize_guid(container_id);
+        self.any.contains(&id).then(|| self.live.contains(&id))
+    }
+}
+
+/// Every audio endpoint, inputs and outputs, in every state, grouped by the
+/// physical device it belongs to.
+///
+/// Headphones disconnected in Windows' Bluetooth settings can keep a link
+/// open with no audio: Windows still calls the device connected, but its
+/// endpoints are unplugged or gone. Whether one of them is live is what
+/// says the headphones are of any use to this computer (seen on Aurora,
+/// 2026-12-09: active while connected, "not present" once disconnected,
+/// "unplugged" for about three seconds while connecting). A disabled
+/// endpoint counts as live: switched off in Sound settings is not
+/// disconnected.
+pub fn audio_presence() -> Result<AudioPresence, String> {
+    let enumerator = enumerator()?;
+    let mut presence = AudioPresence::default();
+    unsafe {
+        let endpoints = enumerator
+            .EnumAudioEndpoints(eAll, windows::Win32::Media::Audio::DEVICE_STATE(DEVICE_STATEMASK_ALL))
+            .map_err(|e| failed("could not list audio endpoints", e))?;
+        let count = endpoints
+            .GetCount()
+            .map_err(|e| failed("could not list audio endpoints", e))?;
+        for i in 0..count {
+            let Ok(device) = endpoints.Item(i) else {
+                continue;
+            };
+            let Some(container) = text_property(&device, &PKEY_CONTAINER_ID).map(|c| normalize_guid(&c))
+            else {
+                continue;
+            };
+            if container.len() != 32 {
+                continue;
+            }
+            // The state is in the low bits; Windows sets a high one on some.
+            let state = device.GetState().map(|s| s.0 & 0xF).unwrap_or(0);
+            if state == DEVICE_STATE_ACTIVE.0 || state == DEVICE_STATE_DISABLED.0 {
+                presence.live.insert(container.clone());
+            }
+            presence.any.insert(container);
+        }
+    }
+    Ok(presence)
 }
 
 /// Windows' current default output, if there is one.

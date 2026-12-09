@@ -174,9 +174,9 @@ export function supportNote(support: ModelSupport): string {
     case 'tested':
       return 'Tested with Void.';
     case 'documented':
-      return 'Not yet tested with Void. Its controls follow the published description of this model, and every change is checked by reading it back.';
+      return 'Not yet tested with Void.';
     case 'recognized':
-      return 'Not yet tested with Void. Only what the device answers about itself is shown, and nothing is written into its modes.';
+      return 'Not yet tested with Void. Some controls are view-only.';
   }
 }
 

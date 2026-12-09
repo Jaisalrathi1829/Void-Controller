@@ -159,7 +159,11 @@ interface AppState {
    * Makes the paired device listed under `id` the one this application is
    * about. Resolves to whether that worked; the chooser closes if it did.
    */
-  chooseDevice: (id: string, name: string) => Promise<boolean>;
+  /**
+   * Opens a device. With `holdUntil`, the chooser stays up once it is open
+   * until that settles, so what it shows can finish.
+   */
+  chooseDevice: (id: string, name: string, holdUntil?: Promise<void>) => Promise<boolean>;
   /** Closes the chooser without choosing: carries on with what is there. */
   closeChooser: () => void;
 
@@ -777,7 +781,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const changeDevice = useCallback(() => setChoosing("change"), []);
   const closeChooser = useCallback(() => setChoosing(null), []);
   const chooseDevice = useCallback(
-    async (id: string, name: string) => {
+    async (id: string, name: string, holdUntil?: Promise<void>) => {
       setBusy("chooseDevice");
       busyRef.current = true;
       try {
@@ -785,6 +789,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         setSnapshot(next);
         deviceErrorRef.current = null;
         setDeviceError(null);
+        if (holdUntil) await holdUntil;
         setChoosing(null);
         pushEvent({ type: "SESSION", description: `Using ${name}`, status: "info" });
         return true;

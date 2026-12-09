@@ -155,7 +155,7 @@ describe('the Device page', () => {
     // The card that repeated the name and offered to reconnect is not there.
     expect(screen.queryByRole('button', { name: 'Reconnect' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Disconnect' })).not.toBeInTheDocument();
-    expect(screen.getByText('Device Information')).toBeInTheDocument();
+    expect(screen.getByText('Details')).toBeInTheDocument();
     expect(screen.getByText('Multi-device connection')).toBeInTheDocument();
   });
 
@@ -175,7 +175,7 @@ describe('the Device page', () => {
     expect(screen.queryByRole('button', { name: 'Reconnect' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Disconnect' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Diagnostics/ })).not.toBeInTheDocument();
-    expect(screen.getByText('Device Information')).toBeInTheDocument();
+    expect(screen.getByText('Details')).toBeInTheDocument();
   });
 
   it('offers to reconnect on a desktop too when the headphones are not connected', async () => {
@@ -561,13 +561,14 @@ describe('the model', () => {
     expect(screen.getByTestId('model-support')).toHaveTextContent('Not yet tested with Void.');
   });
 
-  it('says so for the tested model', async () => {
+  it('says nothing more for the tested model', async () => {
     ipcMock.getSnapshot.mockResolvedValue({
       ...snapshot(),
       model: { name: 'QuietComfort Headphones', category: 'headphones', support: 'tested' },
     });
     await renderPage();
-    expect(screen.getByTestId('model-support')).toHaveTextContent('Tested with Void.');
+    expect(screen.getByText('QuietComfort Headphones')).toBeInTheDocument();
+    expect(screen.queryByTestId('model-support')).not.toBeInTheDocument();
   });
 
   it('shows each battery of a pair of earbuds', async () => {

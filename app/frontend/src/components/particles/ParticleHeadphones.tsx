@@ -264,8 +264,11 @@ export default function ParticleHeadphones({ size, state, tint, interactive = fa
       raf = 0;
       if (!visible()) return;
       // At most 60 a second: a 120 Hz phone screen would draw twice as often
-      // for nothing anyone could see.
-      if (!first && now - drawn < 15.5) {
+      // for nothing anyone could see. On a phone, once the shape is held
+      // and nothing is touching it — only the slow turn left — about 40.
+      const resting =
+        phone && live.current.state === "connected" && rel < 0.02 && rip > 3 && !down;
+      if (!first && now - drawn < (resting ? 24 : 15.5)) {
         raf = requestAnimationFrame(frame);
         return;
       }

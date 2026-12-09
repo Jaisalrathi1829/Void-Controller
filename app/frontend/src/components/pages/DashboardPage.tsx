@@ -1,5 +1,5 @@
-import { ChevronRight, Volume2, Waves, Wind } from "lucide-react";
-import { useMemo } from "react";
+import { ChevronRight, Plus, Wind } from "lucide-react";
+import { useMemo, useState } from "react";
 import { DeviceVisual, type CloudState } from "../DeviceVisual";
 import { modeTint } from "../particles/headphoneCloud";
 import { NoiseModePicker } from "../NoiseModes";
@@ -9,7 +9,6 @@ import {
   BatteryIndicator,
   BatteryParts,
   Button,
-  ConnectionBadge,
   Panel,
   Range,
   SectionLabel,
@@ -59,6 +58,8 @@ export function DashboardPage({ onNavigate }: { onNavigate: (p: any) => void }) 
   );
 
   const onPhone = hostPlatform() === "android";
+  // The profile last applied from here: its tile glows once.
+  const [flash, setFlash] = useState<{ id: string; n: number } | null>(null);
   // What is playing: on this computer, and through the headphones from
   // whichever device they play from. A phone's own media is not read; on a
   // phone only the headphones' reading is shown, and only when there is one.
@@ -72,13 +73,12 @@ export function DashboardPage({ onNavigate }: { onNavigate: (p: any) => void }) 
   return (
     <div className="stagger grid grid-cols-1 gap-5 xl:grid-cols-3">
       {/* Hero device panel */}
-      <Panel className="relative overflow-hidden xl:col-span-2">
+      <Panel className="relative flex flex-col overflow-hidden xl:col-span-2">
         <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_top,color-mix(in_oklch,var(--chart-4)_14%,transparent),transparent_60%)]" />
-        <div className="relative flex flex-col items-center gap-2 px-8 pb-4 pt-8">
-          <div className="fade-up flex flex-wrap items-center justify-center gap-3">
-            <h2 className="text-xl">{deviceName}</h2>
-            <ConnectionBadge state={connection} />
-          </div>
+        <div className="relative flex flex-1 flex-col items-center gap-2 px-5 pb-2 pt-6 sm:px-8 sm:pt-8">
+          {/* The connection is said once: in the sidebar on a computer, the
+              top bar on a phone. */}
+          <h2 className="fade-up text-center text-xl">{deviceName}</h2>
           {model && (
             <p className="text-sm text-muted-foreground" data-testid="model-name">
               {model.name}
@@ -91,9 +91,9 @@ export function DashboardPage({ onNavigate }: { onNavigate: (p: any) => void }) 
           )}
           <BatteryIndicator level={battery} charging={charging} size="lg" />
           <BatteryParts parts={batteryParts} />
-          <div className="dv-enter">
+          <div className="dv-enter flex flex-1 items-center">
             <DeviceVisual
-              size={onPhone ? 260 : 320}
+              size={onPhone ? 230 : 320}
               kind={kind}
               active={connection === "connected" || connection === "simulated"}
               state={cloudState}
@@ -109,11 +109,8 @@ export function DashboardPage({ onNavigate }: { onNavigate: (p: any) => void }) 
         >
           {noiseShown && (
             <div className="bg-card p-6">
-              <div className="mb-3 flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <Waves className="size-4 text-muted-foreground" aria-hidden />
-                  <SectionLabel>Noise Control</SectionLabel>
-                </div>
+              <div className="mb-3">
+                <SectionLabel>Noise Control</SectionLabel>
               </div>
               <NoiseModePicker customHint="Custom modes cannot be set from here yet." />
               {noiseDisabled && (
@@ -122,8 +119,7 @@ export function DashboardPage({ onNavigate }: { onNavigate: (p: any) => void }) 
             </div>
           )}
           <div className="bg-card p-6">
-            <div className="mb-3 flex items-center gap-2">
-              <Volume2 className="size-4 text-muted-foreground" />
+            <div className="mb-3">
               <SectionLabel>{onPhone ? "Phone volume" : "Volume"}</SectionLabel>
             </div>
             <Range
@@ -136,16 +132,9 @@ export function DashboardPage({ onNavigate }: { onNavigate: (p: any) => void }) 
             {/* The phone's media volume moves in steps, and it is the
                 phone's: what the headphones play at while they are its
                 media output. */}
-            {onPhone && volumeKnown && (
-              <p className="mt-2 text-xs text-muted-foreground">
-                The phone's media volume. It moves in the phone's own steps.
-              </p>
-            )}
             {!volumeKnown && (
               <p className="mt-2 text-xs text-muted-foreground">
-                {onPhone
-                  ? "The phone's media volume could not be read."
-                  : "No audio output to read a volume from."}
+                {onPhone ? "Couldn't read the phone's volume." : "No audio output found."}
               </p>
             )}
           </div>
@@ -201,17 +190,30 @@ export function DashboardPage({ onNavigate }: { onNavigate: (p: any) => void }) 
               Manage <ChevronRight className="chev size-3.5" />
             </button>
           </div>
+          {profiles.length === 0 && (
+            <button
+              onClick={() => onNavigate("profiles")}
+              className="press group flex w-full items-center justify-between rounded-xl border border-dashed border-border px-4 py-3 text-left text-sm text-muted-foreground outline-none transition-colors hover:border-primary/30 hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              Save your mode and EQ as a profile
+              <Plus className="size-4 transition-transform duration-300 ease-[var(--ease-spring)] group-hover:rotate-90" />
+            </button>
+          )}
           <div className="stagger grid grid-cols-3 gap-2">
             {profiles.slice(0, 3).map((p) => (
               <button
                 key={p.id}
-                onClick={() => applyProfile(p)}
-                className="tile fade-up group flex flex-col items-center gap-1.5 rounded-xl border border-border bg-surface-2 px-2 py-3 text-sm outline-none hover:border-primary/30 hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
+                onClick={() => {
+                  setFlash((f) => ({ id: p.id, n: (f?.n ?? 0) + 1 }));
+                  void applyProfile(p);
+                }}
+                className="tile fade-up group relative flex flex-col items-center gap-1.5 rounded-xl border border-border bg-surface-2 px-2 py-3 text-sm outline-none hover:border-primary/30 hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
               >
                 <span className="flex size-8 items-center justify-center rounded-lg bg-card text-primary ring-1 ring-border transition-transform duration-300 ease-[var(--ease-spring)] group-hover:-rotate-6 group-hover:scale-110">
                   <Wind className="size-4" />
                 </span>
                 <span className="max-w-full truncate">{p.name}</span>
+                {flash?.id === p.id && <span key={flash.n} aria-hidden className="flash-ring" />}
               </button>
             ))}
           </div>

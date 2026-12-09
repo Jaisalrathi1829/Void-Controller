@@ -20,7 +20,7 @@ vi.mock('@/services/ipc', async (importOriginal) => ({
 }));
 
 import { AppProvider, useApp } from '@/store';
-import { DeviceChooser } from './DeviceChooser';
+import { DeviceChooser, FOUND_HOLD_MS } from './DeviceChooser';
 
 const AURORA: PairedBose = {
   id: '0000000000000000aa01',
@@ -100,8 +100,12 @@ describe('the device chooser', () => {
     expect(await screen.findByTestId('device-found', {}, LONG)).toHaveTextContent('Aurora');
     expect(screen.getByTestId('device-found')).toHaveTextContent('QuietComfort Headphones');
     await waitFor(() => expect(ipcMock.chooseBoseDevice).toHaveBeenCalledWith(AURORA.id), LONG);
-    expect(await screen.findByText('chooser closed')).toBeInTheDocument();
-  });
+    // Opened, but the found screen stays a while, for the headphones to
+    // come together on it; then the home screen.
+    expect(screen.queryByText('chooser closed')).not.toBeInTheDocument();
+    expect(screen.getByTestId('device-found')).toBeInTheDocument();
+    expect(await screen.findByText('chooser closed', {}, { timeout: FOUND_HOLD_MS + 1000 })).toBeInTheDocument();
+  }, 15000);
 
   it('opens the earbuds when earbuds are asked for', async () => {
     ipcMock.listBoseDevices.mockResolvedValue([AURORA, BUDS]);

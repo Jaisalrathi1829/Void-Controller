@@ -1,4 +1,12 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type InputHTMLAttributes,
+  type ReactNode,
+  type Ref,
+} from "react";
 import { BatteryWarning, Bluetooth, Loader2, Zap } from "lucide-react";
 import { useSlidingIndicator } from "./motion";
 import { cn } from "./ui/utils";
@@ -434,7 +442,14 @@ export function Range({
       {label && (
         <div className="mb-2 flex items-center justify-between">
           <span className="text-sm text-foreground">{label}</span>
-          <span className="text-sm tabular-nums text-muted-foreground">{valueText}</span>
+          {/* Settles in when the value changes from elsewhere; not on every
+              step of a drag. */}
+          <span
+            key={dragging ? "drag" : valueText}
+            className={cn("text-sm tabular-nums text-muted-foreground", !dragging && "tick")}
+          >
+            {valueText}
+          </span>
         </div>
       )}
       <div className="flex items-center gap-3">
@@ -487,6 +502,32 @@ export function Range({
 /* ---------------------------------------------------------------
  * Toggle switch — the thumb springs across, and stretches when pressed
  * --------------------------------------------------------------- */
+/**
+ * A text box. One look for every one in the app: rounded like the cards,
+ * a soft ring when it has the focus, amber when what is in it will not do.
+ */
+export function TextField({
+  className,
+  invalid,
+  ref,
+  ...props
+}: InputHTMLAttributes<HTMLInputElement> & { invalid?: boolean; ref?: Ref<HTMLInputElement> }) {
+  return (
+    <input
+      ref={ref}
+      aria-invalid={invalid || undefined}
+      {...props}
+      className={cn(
+        "h-10 w-full min-w-0 rounded-xl border border-border bg-card px-3.5 text-sm text-foreground outline-none",
+        "transition-[border-color,box-shadow] duration-200 placeholder:text-muted-foreground/70",
+        "hover:border-primary/25 focus:border-ring/60 focus:ring-4 focus:ring-ring/15",
+        "aria-[invalid=true]:border-warning/70 aria-[invalid=true]:focus:ring-warning/15 disabled:opacity-60",
+        className,
+      )}
+    />
+  );
+}
+
 export function Toggle({
   checked,
   onChange,

@@ -261,10 +261,10 @@ describe('a missing voice model on Android', () => {
     await act(async () => {});
 
     const install = screen.getByTestId('voice-install');
-    expect(install).toHaveTextContent('built without it');
+    expect(install).toHaveTextContent('built without its voice');
     expect(install).not.toHaveTextContent('powershell');
     expect(install).not.toHaveTextContent('install-voice-model');
-    expect(screen.getByText(/phone and headphone volume are left alone/)).toBeInTheDocument();
+    expect(screen.getByText(/music volume stays as it is/)).toBeInTheDocument();
   });
 
   it('is not described in terms of Windows or a computer', async () => {
@@ -279,7 +279,7 @@ describe('a missing voice model on Android', () => {
 
     expect(container).not.toHaveTextContent(/Windows/);
     expect(container).not.toHaveTextContent(/this computer/);
-    expect(screen.getByText(/Synthesized on this phone/)).toBeInTheDocument();
+    expect(screen.getByText(/Made on this phone/)).toBeInTheDocument();
   });
 });
 
@@ -310,7 +310,7 @@ describe.each([
     await renderPage(<DevicePage />);
     expect(screen.queryByRole('button', { name: /Diagnostics/ })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Disconnect' })).not.toBeInTheDocument();
-    expect(screen.getByText('Device Information')).toBeInTheDocument();
+    expect(screen.getByText('Details')).toBeInTheDocument();
   });
 
   it('has no diagnostics settings', async () => {

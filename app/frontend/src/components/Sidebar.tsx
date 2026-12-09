@@ -43,7 +43,7 @@ export function WolfMark({ className }: { className?: string }) {
 export function AppVersion() {
   return (
     <span
-      className="rounded-md border border-border px-1.5 py-px text-[10px] font-medium tabular-nums text-muted-foreground"
+      className="whitespace-nowrap rounded-md border border-border px-1.5 py-px text-[10px] font-medium tabular-nums text-muted-foreground"
       data-testid="app-version"
     >
       v{appVersion}

@@ -220,6 +220,24 @@ pub fn service_uuid(instance_id: &str) -> Option<String> {
     well_formed.then(|| uuid.to_string())
 }
 
+/// Whether a device counts as connected to this computer.
+///
+/// Connected when any of its Bluetooth entries says so — and, for a device
+/// with audio endpoints, only while one of them is live. Disconnected from
+/// Windows' Bluetooth settings, headphones can keep a link open with no
+/// audio: Windows still calls the device connected, sound has gone to the
+/// speakers, and to anyone using them they are disconnected (found on
+/// Aurora, 2026-12-08). Not the profile entries' own "connected", which
+/// Windows leaves false even while music plays (2026-12-09).
+/// `audio`: for a device with endpoints, whether one is live.
+pub fn merged_connected(own: Option<bool>, any_node: bool, audio: Option<bool>) -> Option<bool> {
+    let linked = if any_node { Some(true) } else { own };
+    match audio {
+        Some(false) => Some(false),
+        _ => linked,
+    }
+}
+
 impl PnpDevice {
     /// Whether Windows lists a service with this UUID for the device.
     pub fn advertises_service(&self, uuid: u128) -> bool {
@@ -429,6 +447,9 @@ pub fn enumerate_bluetooth_devices() -> Vec<PnpDevice> {
     let mut vendor_by_address: BTreeMap<String, u16> = BTreeMap::new();
     let mut product_by_address: BTreeMap<String, u16> = BTreeMap::new();
     let mut connected_by_address: BTreeMap<String, bool> = BTreeMap::new();
+    // Which devices have audio endpoints, and which have one in use. Not
+    // being able to tell leaves the connection as the Bluetooth entries say.
+    let audio = crate::audio::playback::audio_presence().ok();
     let mut services_by_address: BTreeMap<String, Vec<String>> = BTreeMap::new();
 
     for n in &nodes {
@@ -477,10 +498,14 @@ pub fn enumerate_bluetooth_devices() -> Vec<PnpDevice> {
                 product_id: dev
                     .product_id
                     .or_else(|| product_by_address.get(&addr).copied()),
-                is_connected: match connected_by_address.get(&addr) {
-                    Some(true) => Some(true),
-                    _ => dev.is_connected,
-                },
+                is_connected: merged_connected(
+                    dev.is_connected,
+                    connected_by_address.get(&addr) == Some(&true),
+                    audio
+                        .as_ref()
+                        .zip(container_id(&dev.instance_id))
+                        .and_then(|(audio, container)| audio.of(&container)),
+                ),
                 service_uuids: services_by_address.remove(&addr).unwrap_or_default(),
                 ..dev
             },
@@ -495,6 +520,42 @@ pub fn enumerate_bluetooth_devices() -> Vec<PnpDevice> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// What Windows says of each Bluetooth device right now, as Void reads
+    /// it: run by hand to see whether paired headphones count as connected.
+    #[cfg(windows)]
+    #[test]
+    #[ignore = "reads this computer's Bluetooth devices"]
+    fn print_bluetooth_devices() {
+        for dev in enumerate_bluetooth_devices() {
+            println!(
+                "{:<28} connected={:?} services={}",
+                dev.friendly_name.as_deref().unwrap_or("?"),
+                dev.is_connected,
+                dev.service_uuids.len()
+            );
+        }
+    }
+
+    // The states seen on Aurora, 2026-12-08 and 09.
+    #[test]
+    fn headphones_are_connected_while_their_audio_is_live() {
+        // Connected and playing: linked, endpoints active.
+        assert_eq!(merged_connected(Some(true), true, Some(true)), Some(true));
+        // Disconnected in Windows' settings but the link kept: no live audio.
+        assert_eq!(merged_connected(Some(true), true, Some(false)), Some(false));
+        // Disconnected outright: no link, endpoints gone.
+        assert_eq!(merged_connected(Some(false), false, Some(false)), Some(false));
+        // A live endpoint left behind does not make a dropped link connected.
+        assert_eq!(merged_connected(Some(false), false, Some(true)), Some(false));
+    }
+
+    #[test]
+    fn a_device_without_audio_goes_by_its_entries() {
+        assert_eq!(merged_connected(Some(false), true, None), Some(true));
+        assert_eq!(merged_connected(Some(true), false, None), Some(true));
+        assert_eq!(merged_connected(None, false, None), None);
+    }
 
     fn dev(instance_id: &str) -> PnpDevice {
         PnpDevice {

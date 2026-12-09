@@ -83,7 +83,7 @@ export function ConnectionScreen({ state }: { state: ConnectionState }) {
           </span>
         </div>
         <p className="mt-2 max-w-sm text-sm text-muted-foreground">
-          Establishing a link with your headphones. This usually takes a few seconds.
+          This takes a few seconds.
         </p>
       </Center>
     );
@@ -110,7 +110,7 @@ export function ConnectionScreen({ state }: { state: ConnectionState }) {
         </div>
         <h2 className="mt-6">Discovering devices…</h2>
         <p className="mt-2 max-w-sm text-sm text-muted-foreground">
-          Scanning for nearby Bose headphones. Make sure your device is powered on and in range.
+          Make sure your headphones are on and nearby.
         </p>
       </Center>
     );
@@ -165,7 +165,7 @@ export function ConnectionScreen({ state }: { state: ConnectionState }) {
         </div>
         <h2 className="mt-6">Unable to communicate with the headphones.</h2>
         <p className="mt-2 max-w-sm text-sm text-muted-foreground">
-          Something went wrong during the last operation. You can retry the connection.
+          Something went wrong. Try connecting again.
         </p>
         <Button className="mt-5" iconAnim="spin" icon={<RefreshCw className="size-4" />} onClick={reconnect}>
           Reconnect
@@ -180,7 +180,7 @@ export function ConnectionScreen({ state }: { state: ConnectionState }) {
       <DeviceVisual size={280} active={false} state="disconnected" interactive />
       <h2 className="mt-4">No Bose headphones connected.</h2>
       <p className="mt-2 max-w-sm text-sm text-muted-foreground">
-        Connect your headphones to control noise, EQ, and profiles from here.
+        Connect them to control noise, EQ and profiles.
       </p>
       <div className="mt-5 flex flex-wrap justify-center gap-2">
         <Button

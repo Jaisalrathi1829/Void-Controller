@@ -3,8 +3,6 @@ import {
   ArrowLeftRight,
   Bluetooth,
   Check,
-  Eye,
-  EyeOff,
   Laptop,
   Pencil,
   RefreshCw,
@@ -18,6 +16,7 @@ import {
   ConnectionBadge,
   Panel,
   SectionLabel,
+  TextField,
   Toggle,
 } from "../primitives";
 import { Modal } from "../Modal";
@@ -34,7 +33,7 @@ import {
 
 function InfoRow({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <div className="fade-up flex items-center justify-between gap-3 border-b border-border py-3 last:border-0">
+    <div className="fade-up -mx-2 flex items-center justify-between gap-3 rounded-lg border-b border-border px-2 py-3 transition-colors duration-200 last:border-0 hover:bg-accent/40">
       <span className="shrink-0 text-sm text-muted-foreground">{label}</span>
       <span className="min-w-0 break-words text-right text-sm">{children}</span>
     </div>
@@ -101,18 +100,18 @@ function DeviceNameRow() {
     <div className="border-b border-border py-3 last:border-0">
       <span className="text-sm text-muted-foreground">Device name</span>
       <div className="mt-2 flex items-center gap-1.5">
-        <input
+        <TextField
           autoFocus
           value={draft}
           aria-label="New name for the headphones"
-          aria-invalid={!checked.ok}
+          invalid={!checked.ok}
           disabled={saving}
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === "Enter") void save();
             if (e.key === "Escape") setEditing(false);
           }}
-          className="fade-in min-w-0 flex-1 rounded-md border border-border bg-background px-2.5 py-1.5 text-sm outline-none transition-[border-color] duration-200 focus:border-ring/60 focus-visible:ring-2 focus-visible:ring-ring/50"
+          className="fade-in flex-1"
         />
         <button
           onClick={() => void save()}
@@ -222,8 +221,8 @@ function MultiDevicePanel() {
             ? (why ?? "The headphones have not said whether this is on.")
             : "Connect the headphones to see this."
           : multipoint
-            ? "On: the headphones stay connected to two devices at once and play from whichever is playing."
-            : "Off: the headphones stay connected to one device at a time."}
+            ? "Connected to two devices at once, playing from whichever plays."
+            : "One device at a time."}
         {switching && " Switching, then checking what the headphones report…"}
       </p>
       </>
@@ -367,9 +366,7 @@ export function DevicePage() {
     capabilities,
     changeDevice,
   } = useApp();
-  const [showId, setShowId] = useState(false);
   const multiDeviceShown = isShown(capabilities.multipoint) || isShown(capabilities.connections);
-  const onPhone = hostPlatform() === "android";
 
   return (
     <div className="mx-auto max-w-3xl">
@@ -381,7 +378,7 @@ export function DevicePage() {
             the Connection row. */}
         <Panel className="p-6">
           <div className="flex items-center justify-between gap-3">
-            <SectionLabel>Device Information</SectionLabel>
+            <SectionLabel>Details</SectionLabel>
             <Button
               size="sm"
               variant="ghost"
@@ -389,14 +386,16 @@ export function DevicePage() {
               icon={<ArrowLeftRight className="size-3.5" />}
               onClick={changeDevice}
             >
-              Change device
+              Change
             </Button>
           </div>
           <div className="stagger mt-3">
-            <InfoRow label="Connection">
-              <span className="inline-flex flex-wrap items-center justify-end gap-2">
-                <ConnectionBadge state={connection} />
-                {connection !== "connected" && (
+            {/* Only when there is something to do about it: connected is
+                said once, in the sidebar or the top bar. */}
+            {connection !== "connected" && (
+              <InfoRow label="Connection">
+                <span className="inline-flex flex-wrap items-center justify-end gap-2">
+                  <ConnectionBadge state={connection} />
                   <Button
                     size="sm"
                     variant="outline"
@@ -407,24 +406,12 @@ export function DevicePage() {
                   >
                     Reconnect
                   </Button>
-                )}
-              </span>
-            </InfoRow>
-            {/* This machine's own name, shown only while the headphones are
-                connected to it. Anything else they may be connected to at
-                the same time is not something they have been asked. */}
-            <InfoRow label="Connected to">
-              {connectedTo ?? <span className="text-muted-foreground">—</span>}
-            </InfoRow>
-            <InfoRow label="Transport">
-              {snapshot && snapshot.transport !== "none" ? (
-                <span className="inline-flex items-center gap-1.5">
-                  <Bluetooth className="size-4 text-primary" /> {snapshot.transport}
                 </span>
-              ) : (
-                <span className="text-muted-foreground">None</span>
-              )}
-            </InfoRow>
+              </InfoRow>
+            )}
+            {/* This machine's own name, while the headphones are connected
+                to it. */}
+            {connectedTo && <InfoRow label="Connected to">{connectedTo}</InfoRow>}
             <InfoRow label="Battery">
               <span className="inline-flex flex-col items-end gap-1">
                 <BatteryIndicator level={battery} charging={charging} />
@@ -438,43 +425,24 @@ export function DevicePage() {
               {model ? (
                 <span className="inline-flex flex-col items-end gap-0.5">
                   <span>{model.name}</span>
-                  <span
-                    className="max-w-xs text-xs text-muted-foreground"
-                    data-testid="model-support"
-                  >
-                    {supportNote(model.support)}
-                  </span>
+                  {/* A fair warning where Void has not been tried with this
+                      model; nothing to say where it has. */}
+                  {model.support !== "tested" && (
+                    <span
+                      className="max-w-xs text-xs text-muted-foreground"
+                      data-testid="model-support"
+                    >
+                      {supportNote(model.support)}
+                    </span>
+                  )}
                 </span>
               ) : (
                 <span className="text-muted-foreground">Not identified</span>
               )}
             </InfoRow>
-            <InfoRow label="Device ID">
-              {snapshot?.identity ? (
-                <span className="selectable inline-flex items-center gap-2 font-mono">
-                  {showId ? snapshot.identity.id : "••••••••"}
-                  <button
-                    onClick={() => setShowId((s) => !s)}
-                    aria-label={showId ? "Hide device ID" : "Show device ID"}
-                    className="press text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
-                  >
-                    {showId ? (
-                      <EyeOff key="off" className="pop-in size-3.5" />
-                    ) : (
-                      <Eye key="on" className="pop-in size-3.5" />
-                    )}
-                  </button>
-                </span>
-              ) : (
-                <span className="text-muted-foreground">—</span>
-              )}
-            </InfoRow>
-            <InfoRow label="Firmware">
-              <span className={snapshot?.identity?.firmwareVersion ? undefined : "text-muted-foreground"}>
-                {snapshot?.identity?.firmwareVersion ??
-                  (onPhone ? "Not reported yet" : "Not exposed to Windows")}
-              </span>
-            </InfoRow>
+            {snapshot?.identity?.firmwareVersion && (
+              <InfoRow label="Firmware">{snapshot.identity.firmwareVersion}</InfoRow>
+            )}
           </div>
         </Panel>
 

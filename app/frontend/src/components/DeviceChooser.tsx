@@ -21,8 +21,17 @@ import { AppVersion, WolfMark } from "./Sidebar";
 /** How long the device that was found is shown before it opens. */
 export const FOUND_PAUSE_MS = 900;
 
-/** The shortest a search is shown for, so that it does not merely flash. */
-const SEARCH_AT_LEAST_MS = 600;
+/**
+ * The shortest the found device is shown for, from the moment it is
+ * recognized to the home screen: time for the scattered headphones to come
+ * together and be seen whole (the owner asked for 3-4 seconds, 2026-12-08).
+ * The connection opens meanwhile; only the move to the home screen waits.
+ */
+export const FOUND_HOLD_MS = 3500;
+
+/** The shortest a search is shown for: long enough to see the scattered
+ *  headphones stirring, not merely a flash. */
+const SEARCH_AT_LEAST_MS = 1800;
 
 const KIND_KEY = "void.kind";
 
@@ -182,12 +191,20 @@ export function DeviceChooser() {
   const [opening, setOpening] = useState<PairedBose | null>(null);
   const [preferred] = useState(lastKind);
   const search = useRef(0);
+  // When the device now opening was first shown as found.
+  const foundAt = useRef(0);
 
   const choose = useCallback(
     async (device: PairedBose) => {
       setOpening(device);
-      const ok = await chooseDevice(device.id, device.name);
-      if (!ok) setOpening(null);
+      if (!foundAt.current) foundAt.current = Date.now();
+      const left = FOUND_HOLD_MS - (Date.now() - foundAt.current);
+      const held = new Promise<void>((r) => setTimeout(r, Math.max(0, left)));
+      const ok = await chooseDevice(device.id, device.name, held);
+      if (!ok) {
+        setOpening(null);
+        foundAt.current = 0;
+      }
     },
     [chooseDevice],
   );
@@ -204,6 +221,7 @@ export function DeviceChooser() {
         setFound(null);
         setFailed(null);
         setOpening(null);
+        foundAt.current = 0;
       }
       const started = Date.now();
       let devices: PairedBose[] = [];
@@ -228,6 +246,7 @@ export function DeviceChooser() {
       const only = sorted.connected[0];
       if (only && sorted.connected.length === 1 && sorted.unknown.length === 0) {
         setOpening(only);
+        foundAt.current = Date.now();
         await new Promise((r) => setTimeout(r, FOUND_PAUSE_MS));
         if (search.current !== mine) return;
         await choose(only);
@@ -248,6 +267,7 @@ export function DeviceChooser() {
     setFound(null);
     setFailed(null);
     setOpening(null);
+    foundAt.current = 0;
   };
 
   // While the only thing in the way is a permission granted in a system

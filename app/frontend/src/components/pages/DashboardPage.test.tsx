@@ -153,7 +153,6 @@ describe('the volume slider on a phone', () => {
     const slider = screen.getByRole('slider', { name: 'Aurora' }) as HTMLInputElement;
     expect(slider).not.toBeDisabled();
     expect(slider.value).toBe('53');
-    expect(screen.getByText(/phone's media volume/)).toBeInTheDocument();
   });
 
   it('sets the volume once, when let go, and says so in the phone\'s terms', async () => {
@@ -188,7 +187,7 @@ describe('the volume slider on a phone', () => {
     ipcMock.getSnapshot.mockResolvedValue(snapshot({ systemAudio: null }));
     await renderDashboard();
     expect(screen.getByRole('slider', { name: 'Output' })).toBeDisabled();
-    expect(screen.getByText(/could not be read/)).toBeInTheDocument();
+    expect(screen.getByText(/Couldn't read the phone's volume/)).toBeInTheDocument();
   });
 });
 

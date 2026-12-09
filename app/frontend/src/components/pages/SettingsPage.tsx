@@ -63,39 +63,37 @@ export function SettingsPage() {
         <SectionLabel>General</SectionLabel>
         <div className="mt-2">
           {!onPhone &&
-            row("startWithWindows", "Start with Windows", "Open the app when you sign in to Windows")}
+            row("startWithWindows", "Start with Windows", "Open Void when you sign in")}
           {!onPhone &&
             row(
               "startMinimized",
               "Start minimized",
-              settings.minimizeToTray
-                ? "Open in the tray instead of on screen"
-                : "Open minimized to the taskbar. With Minimize to tray on, it opens in the tray instead",
+              settings.minimizeToTray ? "Open in the tray" : "Open minimized to the taskbar",
             )}
           {onPhone
             ? row(
                 "minimizeToTray",
                 "Keep running in the background",
-                "Announcements and notifications carry on while the app is not on screen. Android shows a notification for as long as this is on",
+                "Announcements keep working when Void is closed. Android shows a notification meanwhile",
               )
             : row(
                 "minimizeToTray",
                 "Minimize to tray",
-                "Closing or minimizing the window keeps the app running in the system tray",
+                "Closing the window keeps Void running in the tray",
               )}
-          {row("autoConnect", "Auto-connect", "Connect to preferred device on launch")}
+          {row("autoConnect", "Auto-connect", "Connect to your headphones when Void opens")}
           {!onPhone &&
             row(
               "desktopWidget",
               "Desktop widget",
-              "A small panel of its own for the modes and the equalizer. With it showing, closing this window leaves the widget running",
+              "A small floating panel for modes and the equalizer",
             )}
           {!onPhone &&
             settings.desktopWidget &&
             row(
               "widgetOnTop",
               "Keep the widget on top",
-              "Above other windows. Off, it stays where it is put and other windows can cover it",
+              "Above other windows",
             )}
         </div>
       </Panel>

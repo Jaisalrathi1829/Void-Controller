@@ -186,12 +186,13 @@ describe('a missing voice model', () => {
     ipcMock.getVoiceStatus.mockResolvedValue(notInstalled());
   });
 
-  it('is explained, with the command to install it and where it goes', async () => {
+  it('says how to get it, in words a customer can act on', async () => {
     await renderPanel();
     const install = screen.getByTestId('voice-install');
-    expect(install).toHaveTextContent('install-voice-model.ps1');
-    expect(install).toHaveTextContent('not fetched automatically');
-    expect(install).toHaveTextContent('kokoro-int8-en-v0_19');
+    expect(install).toHaveTextContent('built without its voice');
+    expect(install).toHaveTextContent('nothing is downloaded');
+    // No developer's command.
+    expect(install).not.toHaveTextContent('powershell');
   });
 
   it('offers no voices and no way to speak', async () => {
@@ -273,7 +274,7 @@ describe('voice, speed and volume', () => {
     await waitFor(() =>
       expect(ipcMock.setVoiceOption).toHaveBeenCalledWith({ kind: 'volume', percent: 40 }),
     );
-    expect(screen.getByText(/Windows and headphone volume are left alone/)).toBeInTheDocument();
+    expect(screen.getByText(/music volume stays as it is/)).toBeInTheDocument();
   });
 
   it('shows the stored value again when a change is refused', async () => {
@@ -422,22 +423,21 @@ describe('what is announced', () => {
 
   it('names the headphones in the connection sentences', async () => {
     await renderPanel();
-    expect(screen.getByText(/“Aurora connected to …”, naming this computer/)).toBeInTheDocument();
-    expect(screen.getByText(/“Aurora disconnected.”/)).toBeInTheDocument();
+    expect(screen.getByText(/“Aurora connected.”/)).toBeInTheDocument();
   });
 
   // The custom mode is announced like the other two, by its own name, and
   // the switch says so rather than naming only Quiet and Aware.
-  it('says that a custom mode is announced by its own name', async () => {
+  it('says mode changes are announced once confirmed', async () => {
     await renderPanel();
-    expect(screen.getByText(/a custom mode by the name the headphones give it/)).toBeInTheDocument();
+    expect(screen.getByText(/once the headphones confirm it/)).toBeInTheDocument();
   });
 
   it('does not invent a name when no headphones are remembered', async () => {
     ipcMock.getSettings.mockResolvedValue(settings({ preferredDeviceName: null }));
     ipcMock.getSnapshot.mockResolvedValue({ ...snapshot, identity: null });
     await renderPanel();
-    expect(screen.getByText(/The headphones’ name, then “connected to”/)).toBeInTheDocument();
+    expect(screen.getByText(/“Headphones connected.”/)).toBeInTheDocument();
     expect(screen.queryByText(/No device/)).not.toBeInTheDocument();
   });
 });
