@@ -69,3 +69,7 @@ coverage/
 *.jks
 *.keystore
 key.properties
+
+# Local only: the original design export and editor settings
+/Bose Desktop Frontend Figma/
+/.claude/

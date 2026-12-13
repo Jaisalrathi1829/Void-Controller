@@ -1821,3 +1821,11 @@ scatter and gather, light ink and dark glow.
   they now draw the device's kind and say "earbuds" for earbuds.
 - Same cost as the headphones: same point counts (60 000 / 40 000 on
   Android), the same shader with one more number, no new chunk.
+
+Shipped as 0.1.4 Beta, then, after a recheck the same day, as **0.1.4**.
+The recheck found one thing: once earbuds disconnected, the not-connected
+screen went back to headphones ("No Bose headphones connected."), because a
+disconnected device reports no model and the kind fell back to headphones.
+The store now keeps the last kind the device reported, and before any, the
+kind last chosen in the chooser (`lastKind.ts`, the chooser's "Last used",
+moved out of `DeviceChooser.tsx`); two tests cover it.

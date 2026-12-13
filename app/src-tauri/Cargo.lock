@@ -327,7 +327,7 @@ dependencies = [
 
 [[package]]
 name = "bose-qc-control-center"
-version = "0.1.4-Beta"
+version = "0.1.4"
 dependencies = [
  "anyhow",
  "async-trait",

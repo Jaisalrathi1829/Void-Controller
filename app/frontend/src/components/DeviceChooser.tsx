@@ -17,6 +17,7 @@ import * as ipc from "@/services/ipc";
 import { supportNote, type DeviceCategory, type PairedBose } from "@/types/device";
 import { Backdrop } from "./Backdrop";
 import { AppVersion, WolfMark } from "./Sidebar";
+import { lastKind, rememberKind } from "@/lastKind";
 
 /** How long the device that was found is shown before it opens. */
 export const FOUND_PAUSE_MS = 900;
@@ -33,8 +34,6 @@ export const FOUND_HOLD_MS = 3500;
  *  headphones stirring, not merely a flash. */
 const SEARCH_AT_LEAST_MS = 1800;
 
-const KIND_KEY = "void.kind";
-
 const KINDS: { kind: DeviceCategory; label: string; examples: string }[] = [
   {
     kind: "headphones",
@@ -49,23 +48,6 @@ const KINDS: { kind: DeviceCategory; label: string; examples: string }[] = [
 ];
 
 const noun = (kind: DeviceCategory) => (kind === "earbuds" ? "earbuds" : "headphones");
-
-function lastKind(): DeviceCategory | null {
-  try {
-    const raw = localStorage.getItem(KIND_KEY);
-    return raw === "headphones" || raw === "earbuds" ? raw : null;
-  } catch {
-    return null;
-  }
-}
-
-function rememberKind(kind: DeviceCategory) {
-  try {
-    localStorage.setItem(KIND_KEY, kind);
-  } catch {
-    /* only a convenience */
-  }
-}
 
 async function openBluetoothSettings() {
   try {

@@ -24,6 +24,7 @@ import type {
 } from "@/types/device";
 import type { CapabilityStatus } from "@/types/capability";
 import type { PageId } from "./pages";
+import { lastKind } from "./lastKind";
 
 /* ============================================================
  * Application state, backed by the Rust native layer.
@@ -839,7 +840,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const multipoint = snapshot?.multipoint?.enabled ?? null;
   const pairedDevices = snapshot?.pairedDevices ?? null;
   const model = snapshot?.model ?? null;
-  const kind: DeviceCategory = model?.category ?? "headphones";
+  // What the device is, from the device while it can say; once it has gone,
+  // what it was, or what the owner last chose: earbuds that disconnect are
+  // still earbuds, and the screens should go on saying so.
+  const [knownKind, setKnownKind] = useState<DeviceCategory>(() => lastKind() ?? "headphones");
+  const seenKind = model?.category ?? null;
+  useEffect(() => {
+    if (seenKind) setKnownKind(seenKind);
+  }, [seenKind]);
+  const kind: DeviceCategory = seenKind ?? knownKind;
   const batteryParts = useMemo(() => snapshot?.battery?.parts ?? [], [snapshot]);
   const noiseModes = snapshot?.noiseModes ?? null;
   const windBlock = noiseModes?.find((m) => m.active)?.windBlock ?? null;

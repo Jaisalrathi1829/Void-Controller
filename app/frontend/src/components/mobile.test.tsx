@@ -202,6 +202,38 @@ describe('any other reason the device cannot be read', () => {
   });
 });
 
+describe('earbuds that have gone', () => {
+  afterEach(() => localStorage.clear());
+
+  it('are still called earbuds when the device cannot say what it is', async () => {
+    localStorage.setItem('void.kind', 'earbuds');
+    ipcMock.getSnapshot.mockResolvedValue({ ...snapshot, connection: 'disconnected' });
+    render(
+      <AppProvider>
+        <ConnectionScreen state="disconnected" />
+      </AppProvider>,
+    );
+    await waitFor(() => expect(ipcMock.getSnapshot).toHaveBeenCalled());
+    await act(async () => {});
+    expect(screen.getByText('No Bose earbuds connected.')).toBeInTheDocument();
+  });
+
+  it('go by what the device says over what was last chosen', async () => {
+    localStorage.setItem('void.kind', 'headphones');
+    ipcMock.getSnapshot.mockResolvedValue({
+      ...snapshot,
+      connection: 'disconnected',
+      model: { name: 'QuietComfort Ultra Earbuds', category: 'earbuds', support: 'recognized' },
+    });
+    render(
+      <AppProvider>
+        <ConnectionScreen state="disconnected" />
+      </AppProvider>,
+    );
+    await waitFor(() => expect(screen.getByText('No Bose earbuds connected.')).toBeInTheDocument());
+  });
+});
+
 describe('settings on Android', () => {
   async function renderSettings() {
     render(
