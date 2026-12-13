@@ -1,11 +1,11 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { cn } from "./ui/utils";
-import type { CloudState } from "./particles/ParticleHeadphones";
+import type { CloudState } from "./particles/ParticleDevice";
 import type { Rgb } from "./particles/headphoneCloud";
 
-// The headphones in points of light, loaded the first time they are shown:
-// the drawing library stays out of the start-up.
-const ParticleHeadphones = lazy(() => import("./particles/ParticleHeadphones"));
+// The device in points of light, loaded the first time it is shown: the
+// drawing library stays out of the start-up.
+const ParticleDevice = lazy(() => import("./particles/ParticleDevice"));
 
 /** Whether this window can draw with the graphics card at all. */
 const canDrawPoints = typeof window !== "undefined" && typeof window.WebGL2RenderingContext === "function";
@@ -225,8 +225,8 @@ export function DeviceVisual({
   /** What is drawn in the middle. */
   kind?: "headphones" | "earbuds";
   /**
-   * For headphones drawn in points: held together, breathing while a
-   * connection is made, or drifted apart. By default, from `active`.
+   * Drawn in points: held together, breathing while a connection is made,
+   * or drifted apart. By default, from `active`.
    */
   state?: CloudState;
   /** Their colour, from the noise mode (`modeTint`). Ice blue by default. */
@@ -236,11 +236,12 @@ export function DeviceVisual({
   className?: string;
 }) {
   const [failed, setFailed] = useState(false);
-  if (kind === "headphones" && canDrawPoints && !failed) {
+  if (canDrawPoints && !failed) {
     return (
       <div className={cn("relative flex items-center justify-center", className)} style={{ width: size, height: size }}>
         <Suspense fallback={null}>
-          <ParticleHeadphones
+          <ParticleDevice
+            kind={kind}
             size={size}
             state={state ?? (active ? "connected" : "disconnected")}
             tint={tint ?? ICE}
@@ -256,7 +257,7 @@ export function DeviceVisual({
 
 const ICE: Rgb = [0.48, 0.7, 1.0];
 
-/** The drawn device inside its turning rings: earbuds, or where points cannot be drawn. */
+/** The drawn device inside its turning rings, where points cannot be drawn. */
 function OrbitVisual({
   size,
   active,

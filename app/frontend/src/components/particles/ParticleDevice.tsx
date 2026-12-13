@@ -16,11 +16,13 @@ import {
   Vector4,
   WebGLRenderer,
 } from "three";
-import { CUP_Y, headphoneCloud, type Rgb } from "./headphoneCloud";
+import { CUPS, headphoneCloud, type Rgb } from "./headphoneCloud";
+import { EARTIPS, earbudCloud } from "./earbudCloud";
+import type { PointCloud, Xyz } from "./pointCloud";
 
 /**
- * The headphones drawn in light, from the owner's "Particle headphones 2"
- * scene, made to say three things:
+ * The headphones or earbuds drawn in light, from the owner's "Particle
+ * headphones 2" and "Particle earbuds" scenes, made to say three things:
  *
  * - the connection: held together when connected, breathing in and out
  *   while it is being looked for or opened, drifted apart when it is not;
@@ -34,7 +36,33 @@ import { CUP_Y, headphoneCloud, type Rgb } from "./headphoneCloud";
 
 export type CloudState = "connected" | "searching" | "disconnected";
 
-export interface ParticleHeadphonesProps {
+export type CloudKind = "headphones" | "earbuds";
+
+/** What differs between the two. */
+const KINDS: Record<
+  CloudKind,
+  {
+    cloud: (N: number) => PointCloud;
+    /** Where the rings of sound start: the ear cups, or the tips' openings. */
+    rings: [Xyz, Xyz];
+    /** How quickly the rings fade going out. */
+    fall: number;
+    /** How much of the scene the square takes in, from the middle out. */
+    reach: number;
+    /** The height the camera looks at, the shape's middle. */
+    aim: number;
+    noun: string;
+  }
+> = {
+  headphones: { cloud: headphoneCloud, rings: CUPS, fall: 1.1, reach: 1.62, aim: 0.02, noun: "Headphones" },
+  // The pair is wide rather than tall and turns about its middle: more
+  // room round it, so the outer plates stay clear of the edge as it turns.
+  earbuds: { cloud: earbudCloud, rings: EARTIPS, fall: 1.6, reach: 1.9, aim: 0.05, noun: "Earbuds" },
+};
+
+export interface ParticleDeviceProps {
+  /** Which shape: headphones unless said. */
+  kind?: CloudKind;
   size: number;
   state: CloudState;
   tint: Rgb;
@@ -45,7 +73,7 @@ export interface ParticleHeadphonesProps {
 }
 
 const VS = /* glsl */ `
-uniform float uT,uScale,uDist,uDR,uRel,uMusic,uGain,uInk,uBoost,uStir;
+uniform float uT,uScale,uDist,uDR,uRel,uMusic,uGain,uInk,uBoost,uStir,uFall;
 uniform vec4 uRip;uniform vec3 uCupL,uCupR,uMode;uniform float uShade[7];
 attribute vec3 aC;attribute vec4 aS;attribute float aR;
 varying vec3 vCol;varying float vA;
@@ -58,7 +86,7 @@ void main(){
   vec3 c=aC+drift(sd*7.3,uT*(.9+uStir*.8))*(.06+uStir*.1)+drift(aS.y*4.1,uT*2.3)*(.02+uStir*.03);
   vec3 p=mix(b,c,e)+drift(sd*3.1,uT*.6)*.07*sin(3.14159*e);
   float d=min(distance(b,uCupL),distance(b,uCupR));
-  float wv=pow(max(0.,sin(d*10.-uT*4.2)),14.)*exp(-d*1.1)*uMusic*(1.-e);
+  float wv=pow(max(0.,sin(d*10.-uT*4.2)),14.)*exp(-d*uFall)*uMusic*(1.-e);
   float rd=length(p-uRip.xyz)-uRip.w*mix(1.8,3.2,e),rg=exp(-rd*rd/.02)*exp(-uRip.w*.75);
   float tw=.62+.38*sin(uT*(1.3+sd*2.7)+sd*40.);
   int k=int(aR+.5);
@@ -108,7 +136,7 @@ const sm = (a: number, b: number, x: number) => {
   return t * t * (3 - 2 * t);
 };
 
-export default function ParticleHeadphones({ size, state, tint, interactive = false, onFail }: ParticleHeadphonesProps) {
+export default function ParticleDevice({ kind = "headphones", size, state, tint, interactive = false, onFail }: ParticleDeviceProps) {
   const holder = useRef<HTMLDivElement>(null);
   // What the frame loop reads; the scene is built once, these change under it.
   const live = useRef({ state, tint, interactive });
@@ -138,7 +166,8 @@ export default function ParticleHeadphones({ size, state, tint, interactive = fa
     }
     const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
     const phone = /Android/i.test(navigator.userAgent);
-    const cloud = headphoneCloud(phone ? 40000 : 60000);
+    const shape = KINDS[kind];
+    const cloud = shape.cloud(phone ? 40000 : 60000);
 
     const geo = new BufferGeometry();
     geo.setAttribute("position", new BufferAttribute(cloud.base, 3));
@@ -157,9 +186,10 @@ export default function ParticleHeadphones({ size, state, tint, interactive = fa
       uInk: { value: 0 },
       uBoost: { value: 1 },
       uStir: { value: 0 },
+      uFall: { value: shape.fall },
       uRip: { value: new Vector4(0, 0, 0, 9) },
-      uCupL: { value: new Vector3(-0.82, CUP_Y, 0) },
-      uCupR: { value: new Vector3(0.82, CUP_Y, 0) },
+      uCupL: { value: new Vector3(...shape.rings[0]) },
+      uCupR: { value: new Vector3(...shape.rings[1]) },
       uMode: { value: new Vector3(...live.current.tint) },
       uShade: { value: SHADES },
     };
@@ -190,7 +220,7 @@ export default function ParticleHeadphones({ size, state, tint, interactive = fa
     // The scene this comes from filled a screen; in a panel a third of the
     // size its points would be specks. Larger points where pixels are few.
     U.uBoost.value = Math.max(1.15, 2.3 / pr);
-    const dB = 1.62 / th;
+    const dB = shape.reach / th;
 
     // Light page or dark, as the page says, and following it when it changes.
     let ink = false;
@@ -215,7 +245,7 @@ export default function ParticleHeadphones({ size, state, tint, interactive = fa
     const mode = new Vector3(...(carry.tint ?? live.current.tint));
     let down: { x: number; y: number; px: number; py: number; t: number; touch: boolean } | null = null;
 
-    const ray = new Raycaster(), plane = new Plane(), hit = new Vector3(), nd = new Vector2(), look = new Vector3(), tgt = new Vector3(0, 0.02, 0);
+    const ray = new Raycaster(), plane = new Plane(), hit = new Vector3(), nd = new Vector2(), look = new Vector3(), tgt = new Vector3(0, shape.aim, 0);
 
     const onDown = (e: PointerEvent) => {
       if (!live.current.interactive) return;
@@ -381,25 +411,27 @@ export default function ParticleHeadphones({ size, state, tint, interactive = fa
       renderer.forceContextLoss();
       cv.remove();
     };
-  }, [size]);
+  }, [size, kind]);
 
   useEffect(() => {
     wakeRef.current?.();
   }, [state, tint]);
 
+  const noun = KINDS[kind].noun;
   const label =
     state === "connected"
-      ? "Headphones drawn in points of light, held together."
+      ? `${noun} drawn in points of light, held together.`
       : state === "searching"
-        ? "Headphones drawn in points of light, drifting in and out while the connection is made."
-        : "Headphones drawn in points of light, drifted apart: not connected.";
+        ? `${noun} drawn in points of light, drifting in and out while the connection is made.`
+        : `${noun} drawn in points of light, drifted apart: not connected.`;
 
   return (
     <div
       ref={holder}
       role="img"
       aria-label={label}
-      data-testid="particle-headphones"
+      data-testid="particle-device"
+      data-kind={kind}
       data-state={state}
       data-tint={tint.map((c) => c.toFixed(2)).join(",")}
       className={interactive ? "cursor-grab active:cursor-grabbing" : undefined}

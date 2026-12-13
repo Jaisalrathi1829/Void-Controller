@@ -1690,8 +1690,8 @@ Effect\headphone2.html`, made in another session): the over-ear headphones
 as a cloud of points, sampled part by part from the product photos and the
 published 184 × 152 × 76 mm, no name or logo. It replaces the drawn
 headphones wherever they appeared (dashboard, connection screens, device
-chooser); earbuds, and any window without WebGL2 or whose drawing context
-is lost, keep the old picture.
+chooser); any window without WebGL2 or whose drawing context is lost keeps
+the old picture. (Earbuds kept it too until 27c.)
 
 The owner chose three of the ideas offered:
 
@@ -1795,3 +1795,29 @@ text boxes, add fluid motion, remove what is not needed, keep it light.
   second once it is held and untouched (60 otherwise).
 
 Main script unchanged in size (214 kB); 313 frontend tests pass.
+
+### 27c. The earbuds in points of light (2026-12-13)
+
+From the owner's "Particle earbuds" scene (`D:\PROJECTS\Particle
+Effect\earbuds.html`, made in the point-cloud session): a pair of earbuds
+read from product photos — rounded-square outer plate on a thick slab, a
+body tapering towards the ear, a fin on top, the swell that sits in the ear,
+an angled nozzle and a bell-shaped tip; one bud sampled and mirrored into a
+facing pair, the left a little higher. Ported point for point
+(`particles/earbudCloud.ts`; the same seed gives the same cloud as the
+scene, checked by fingerprint). Earbuds now get everything the headphones
+have: connection as shape, noise mode as colour, tap ripple, the start-up
+scatter and gather, light ink and dark glow.
+
+- The sampler both share moved to `particles/pointCloud.ts`; the headphone
+  cloud is unchanged (same fingerprint before and after).
+- `ParticleHeadphones` is now `ParticleDevice` with a `kind`. Per kind:
+  the cloud, where the sound rings start (cup centres / the tips' openings),
+  how fast the rings fade (1.1 / 1.6, as in each scene), how much the square
+  takes in (1.62 / 1.9: the pair is wide and turns about its middle, so the
+  outer plates stay inside the fade at the panel's edge) and the height
+  looked at.
+- The connecting and not-connected screens were always drawing headphones;
+  they now draw the device's kind and say "earbuds" for earbuds.
+- Same cost as the headphones: same point counts (60 000 / 40 000 on
+  Android), the same shader with one more number, no new chunk.

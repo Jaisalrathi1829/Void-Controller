@@ -49,8 +49,11 @@ export function ConnectionScreen({ state }: { state: ConnectionState }) {
     busy,
     deviceError,
     allowBluetooth,
+    kind,
   } = useApp();
   const onPhone = hostPlatform() === "android";
+  // Said the way the owner would: earbuds are not headphones.
+  const noun = kind === "earbuds" ? "earbuds" : "headphones";
 
   // Nothing is wrong with the headphones or the radio: the application has
   // not been allowed to look. Said before anything else, because until it is
@@ -75,7 +78,7 @@ export function ConnectionScreen({ state }: { state: ConnectionState }) {
   if (state === "connecting" || state === "reconnecting") {
     return (
       <Center>
-        <DeviceVisual size={300} active state="searching" />
+        <DeviceVisual size={300} kind={kind} active state="searching" />
         <div className="mt-6 flex items-center gap-2 text-foreground">
           <Loader2 className="size-4 animate-spin text-primary" />
           <span className="font-medium">
@@ -110,7 +113,7 @@ export function ConnectionScreen({ state }: { state: ConnectionState }) {
         </div>
         <h2 className="mt-6">Discovering devices…</h2>
         <p className="mt-2 max-w-sm text-sm text-muted-foreground">
-          Make sure your headphones are on and nearby.
+          Make sure your {noun} are on and nearby.
         </p>
       </Center>
     );
@@ -126,7 +129,7 @@ export function ConnectionScreen({ state }: { state: ConnectionState }) {
           {onPhone ? "Bluetooth is turned off." : "Bluetooth is turned off in Windows."}
         </h2>
         <p className="mt-2 max-w-sm text-sm text-muted-foreground">
-          Turn Bluetooth on to detect and connect to your headphones.
+          Turn Bluetooth on to detect and connect to your {noun}.
         </p>
         <Button
           className="mt-5"
@@ -145,9 +148,9 @@ export function ConnectionScreen({ state }: { state: ConnectionState }) {
         <div className="float-soft flex size-24 items-center justify-center rounded-2xl bg-warning-subtle text-warning ring-1 ring-warning/20">
           <SearchX className="size-10" />
         </div>
-        <h2 className="mt-6">Your headphones are out of range or powered off.</h2>
+        <h2 className="mt-6">Your {noun} are out of range or powered off.</h2>
         <p className="mt-2 max-w-sm text-sm text-muted-foreground">
-          Move closer to your {onPhone ? "phone" : "PC"} or power on the headphones, then try
+          Move closer to your {onPhone ? "phone" : "PC"} or power on the {noun}, then try
           again.
         </p>
         <Button className="mt-5" iconAnim="spin" icon={<RefreshCw className="size-4" />} onClick={reconnect}>
@@ -163,7 +166,7 @@ export function ConnectionScreen({ state }: { state: ConnectionState }) {
         <div className="float-soft flex size-24 items-center justify-center rounded-2xl bg-error-subtle text-error ring-1 ring-error/20">
           <AlertTriangle className="size-10" />
         </div>
-        <h2 className="mt-6">Unable to communicate with the headphones.</h2>
+        <h2 className="mt-6">Unable to communicate with the {noun}.</h2>
         <p className="mt-2 max-w-sm text-sm text-muted-foreground">
           Something went wrong. Try connecting again.
         </p>
@@ -177,8 +180,8 @@ export function ConnectionScreen({ state }: { state: ConnectionState }) {
   // disconnected
   return (
     <Center>
-      <DeviceVisual size={280} active={false} state="disconnected" interactive />
-      <h2 className="mt-4">No Bose headphones connected.</h2>
+      <DeviceVisual size={280} kind={kind} active={false} state="disconnected" interactive />
+      <h2 className="mt-4">No Bose {noun} connected.</h2>
       <p className="mt-2 max-w-sm text-sm text-muted-foreground">
         Connect them to control noise, EQ and profiles.
       </p>

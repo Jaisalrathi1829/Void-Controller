@@ -8,50 +8,25 @@
  * cloud, so a screen that shows it again reuses it rather than sampling again.
  */
 
-export interface HeadphoneCloud {
-  count: number;
-  /** Where each point sits in the shape. */
-  base: Float32Array;
-  /** Where it drifts to when the shape lets go. */
-  loose: Float32Array;
-  /** Four per point: two seeds, its delay in letting go, its brightness. */
-  seeds: Float32Array;
-  /** Which part it belongs to, 0..6, for its shade. */
-  part: Float32Array;
-}
+import { gather, keptBy, nrm, rng, type Part, type PointCloud, type Sample, type Xyz } from "./pointCloud";
+
+export type HeadphoneCloud = PointCloud;
 
 /** The centre of the ear cups, for the rings of sound. */
 export const CUP_Y = -0.56;
 
-const made = new Map<number, HeadphoneCloud>();
+/** Where the rings of sound start: the middle of each ear cup. */
+export const CUPS: [Xyz, Xyz] = [
+  [-0.82, CUP_Y, 0],
+  [0.82, CUP_Y, 0],
+];
 
-export function headphoneCloud(N: number): HeadphoneCloud {
-  const kept = made.get(N);
-  if (kept) return kept;
-  const cloud = sample(N);
-  made.set(N, cloud);
-  return cloud;
-}
+export const headphoneCloud = keptBy(sample);
 
-type P = [number, number, number, number, number, number, number, number] | null;
+type P = Sample | null;
 
-function sample(N: number): HeadphoneCloud {
-  let sd = 20261207;
-  const rnd = () => {
-    sd = (sd + 0x6d2b79f5) | 0;
-    let t = Math.imul(sd ^ (sd >>> 15), 1 | sd);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-  const gau = () => Math.sqrt(-2 * Math.log(1 - rnd())) * Math.cos(6.2831853 * rnd());
-  const sm = (a: number, b: number, x: number) => {
-    const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
-    return t * t * (3 - 2 * t);
-  };
-  const nrm = (x: number, y: number, z: number): [number, number, number] => {
-    const l = Math.hypot(x, y, z) || 1;
-    return [x / l, y / l, z / l];
-  };
+function sample(N: number): PointCloud {
+  const r = rng(20261207), { rnd, gau } = r;
   const side = () => (rnd() < 0.5 ? -1 : 1);
   const CY = 0.15, RX = 0.88, RY = 1.04, YC = CUP_Y, CA = 0.57, CB = 0.45, P0 = 0.52, P1 = 3.67;
   // cross-section of a flat band: rounded rectangle, W wide along z, T thick along the band's normal
@@ -85,7 +60,7 @@ function sample(N: number): HeadphoneCloud {
   // the yoke is a crescent hood over the top and rear rim; its inner edge sits at radius 1 - w(p)
   const hoodW = (p: number) => (p < P0 || p > P1 ? 0 : 0.27 * (0.42 + 0.58 * Math.sin((Math.PI * (p - P0)) / (P1 - P0))));
 
-  const PARTS: [number, () => P][] = [
+  const PARTS: Part[] = [
     [0.11, () => bandPt(0.78 + rnd() * (Math.PI - 1.56), 0.34, 0.035, 0.035, 0, 0.8)], // headband outer shell
     [0.12, () => { // padded underside with stitched seams
       const th = 0.8 + rnd() * (Math.PI - 1.6), [px, py, nx, ny] = arc(th), p = rnd() * 6.2832;
@@ -161,27 +136,7 @@ function sample(N: number): HeadphoneCloud {
     }],
   ];
 
-  const base = new Float32Array(N * 3), loose = new Float32Array(N * 3), seeds = new Float32Array(N * 4), part = new Float32Array(N);
-  const tot = PARTS.reduce((a, p) => a + p[0], 0);
-  let n = 0, cum = 0;
-  for (const [w, f] of PARTS) {
-    cum += w;
-    const end = Math.min(N, Math.round((N * cum) / tot));
-    while (n < end) {
-      const p = f();
-      if (!p) continue;
-      const [x, y, z, nx, ny, nz, pt, br] = p;
-      base.set([x, y, z], n * 3);
-      part[n] = pt;
-      const far = rnd() < 0.05, [cx, cy, cz] = nrm(x, y - 0.08, z);
-      const [ox, oy, oz] = nrm(nx * 0.55 + cx * 0.45 + gau() * 0.35, ny * 0.55 + cy * 0.45 + gau() * 0.35, nz * 0.55 + cz * 0.45 + gau() * 0.35);
-      const dd = far ? 0.45 + 0.55 * rnd() : 0.06 + 0.3 * Math.pow(rnd(), 1.8);
-      loose.set([x + ox * dd, y + oy * dd, z + oz * dd], n * 3);
-      seeds.set([rnd(), rnd(), 0.4 * (1 - sm(-1.15, 1.3, y)) + 0.6 * rnd(), br], n * 4);
-      n++;
-    }
-  }
-  return { count: N, base, loose, seeds, part };
+  return gather(N, PARTS, r);
 }
 
 /* ---- colour by noise mode ---- */
